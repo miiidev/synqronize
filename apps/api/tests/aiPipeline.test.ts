@@ -89,8 +89,10 @@ describe("aiPipeline core logic", () => {
 
     expect(parsed.mode).toBe("heuristic");
     expect(parsed.weightPct).toBe(25);
-    expect(parsed.requirements.length).toBeGreaterThanOrEqual(3);
-    expect(parsed.tasks.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.requirements).toHaveLength(3);
+    expect(parsed.requirements[0]).toContain("Implement RequestVote");
+    expect(parsed.requirements.join(" ")).not.toContain("Weight: 25%");
+    expect(parsed.tasks).toHaveLength(3);
     expect(Object.keys(parsed.memberLoads)).toEqual(["Syahmi", "Aina"]);
   });
 

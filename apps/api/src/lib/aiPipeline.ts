@@ -164,10 +164,24 @@ export function parseBriefHeuristic(input: BriefInput): ParsedBriefResult {
   const weightMatch = /(\d{1,3})\s*%/.exec(text);
   const weightPct = weightMatch ? Math.min(100, Math.max(0, Number(weightMatch[1]))) : null;
 
-  const lines = text
+  const rawLines = text
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[-*•\d.)\s]+/, "").trim())
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const bulletPattern = /^(?:[-*•]|\d+[.)])\s+/;
+  const bulletLines = rawLines
+    .filter((line) => bulletPattern.test(line))
+    .map((line) => line.replace(bulletPattern, "").trim())
     .filter((line) => line.length >= 6);
+
+  const lines =
+    bulletLines.length >= 2
+      ? bulletLines
+      : rawLines
+          .filter((line) => !/^(?:weight|due(?:\s+date)?|course)\s*[:=-]/i.test(line))
+          .map((line) => line.replace(/^[-*•\d.)\s]+/, "").trim())
+          .filter((line) => line.length >= 6);
 
   const requirements =
     lines.length > 0

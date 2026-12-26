@@ -847,7 +847,7 @@ export function initWorkspace(): void {
       BYOK_PROVIDER_OPTIONS[0];
     const aiLabel = byokConfig.serverHasKey
       ? `AI Ready · ${aiOpt.shortLabel} (${byokConfig.model || aiOpt.defaultModel})`
-      : "Autopilot · Heuristic Mode (Add AI Key)";
+      : "Smart Split · Add AI Key";
 
     centerHeaderEl!.innerHTML = `
       <span class="text-sm font-semibold text-[#111827]">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
@@ -961,6 +961,19 @@ export function initWorkspace(): void {
             class="w-full rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
           ></textarea>
 
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="font-medium text-[#64748b]">Try a sample:</span>
+            <button type="button" data-action="fill-sample-brief" data-sample-id="raft" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
+              Raft Consensus Lab
+            </button>
+            <button type="button" data-action="fill-sample-brief" data-sample-id="ml" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
+              ML Fraud Detection
+            </button>
+            <button type="button" data-action="fill-sample-brief" data-sample-id="hci" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
+              HCI Heuristic Eval
+            </button>
+          </div>
+
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
               <label class="flex min-w-0 max-w-full items-center gap-2 text-xs">
@@ -1061,10 +1074,15 @@ export function initWorkspace(): void {
           buildByokRequestHeaders(byokConfig)
         );
 
+        const rawFirstLine = (briefText.split(/\r?\n/)[0] ?? "")
+          .replace(/\s*\((?:weight|due)[^)]*\)\s*/gi, " ")
+          .replace(/\s+/g, " ")
+          .slice(0, 80)
+          .trim();
         const inferredTitle =
           file?.name
             ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
-            : (briefText.split(/\r?\n/)[0] ?? "").slice(0, 80).trim() || "New Group Project";
+            : rawFirstLine || "New Group Project";
 
         studioDraft = {
           courseId: targetCourse.id,
@@ -3232,6 +3250,34 @@ export function initWorkspace(): void {
         document.getElementById("auth-card")?.classList.remove("hidden");
         showToast("Signed out");
       });
+    } else if (action === "fill-sample-brief" && target.dataset.sampleId) {
+      const sampleBriefs: Record<string, string> = {
+        raft:
+          "Raft Consensus Lab (Weight: 30%)\n" +
+          "- Implement RequestVote RPC and randomized leader election timers\n" +
+          "- Implement AppendEntries log replication across 5 cluster nodes\n" +
+          "- Run chaos network-partition & failover latency benchmarks\n" +
+          "- Write 4-page architecture report with sequence diagrams",
+        ml:
+          "ML Fraud Detection Report (Weight: 25%)\n" +
+          "- Clean imbalanced transaction dataset and engineer temporal features\n" +
+          "- Train XGBoost & Logistic Regression baseline models with k-fold CV\n" +
+          "- Evaluate precision-recall curves and SHAP feature importance\n" +
+          "- Compile executive findings and deployment risk summary",
+        hci:
+          "HCI Heuristic Evaluation (Weight: 20%)\n" +
+          "- Audit mobile checkout flow against Nielsen's 10 usability heuristics\n" +
+          "- Conduct 5 moderated think-aloud usability sessions and log errors\n" +
+          "- Design high-fidelity Figma redesigns for top 3 severity issues\n" +
+          "- Present findings deck and severity matrix",
+      };
+      const text = sampleBriefs[target.dataset.sampleId];
+      const textarea = document.getElementById("home-brief-text") as HTMLTextAreaElement | null;
+      if (text && textarea) {
+        textarea.value = text;
+        textarea.focus();
+        showToast("Sample brief loaded — click Analyze Brief →");
+      }
     } else if (action === "seed-sample") {
       void seedSampleWorkspace(target as HTMLButtonElement);
     }

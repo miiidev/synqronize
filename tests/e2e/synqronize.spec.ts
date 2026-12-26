@@ -193,6 +193,11 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     expect(courseVal).toBeTruthy();
     await page.locator("#home-course-select").selectOption(courseVal!);
 
+    // Verify 1-click sample brief chips are visible on Home
+    await expect(
+      page.locator("button[data-action='fill-sample-brief']").first()
+    ).toBeVisible();
+
     // Paste brief & launch into Split & Launch Studio
     await page
       .locator("#home-brief-text")
@@ -236,7 +241,10 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     await expect(page.locator("#center-workspace-body")).toContainText("TEAM FAIRNESS", {
       timeout: 15_000,
     });
-    await expect(page.locator("#center-workspace-body")).toContainText("All Tasks (5)");
+    await expect(page.locator("#center-workspace-body")).toContainText("All Tasks (4)");
+    await expect(
+      page.locator("input[data-action='toggle-sprint-task']")
+    ).toHaveCount(4);
 
     // Filter tasks, toggle completion, reassign owner, rebalance
     await page.locator("button[data-action='filter-tasks'][data-filter='mine']").click();
@@ -248,7 +256,7 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
       ),
       page.locator("input[data-action='toggle-sprint-task']").first().click(),
     ]);
-    await expect(page.locator("#center-workspace-body")).toContainText("1 / 5 tasks done");
+    await expect(page.locator("#center-workspace-body")).toContainText("1 / 4 tasks done");
 
     await page
       .locator("select[data-action='reassign-task']")
