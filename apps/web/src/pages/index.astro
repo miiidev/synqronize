@@ -28,7 +28,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               Keep group assignments moving, without the chaos.
             </h2>
             <p class="text-sm leading-relaxed text-[#4b5563]">
-              Organize courses and topics, split assignment briefs into fair tasks with AI, and keep every teammate synced on one conflict-free schedule.
+              Organize courses and assignments, split briefs into fair tasks with AI, and keep every teammate synced on one conflict-free schedule.
             </p>
           </div>
 
@@ -37,7 +37,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-semibold text-[#3b49df]">1</span>
               <div>
                 <p class="text-xs font-semibold text-[#111827]">Structure your semester</p>
-                <p class="mt-0.5 text-xs text-[#4b5563]">Courses, topics, and weighted assignments in one calm sidebar.</p>
+                <p class="mt-0.5 text-xs text-[#4b5563]">Courses and weighted assignments in one calm sidebar.</p>
               </div>
             </div>
             <div class="flex items-start gap-3.5 rounded-xl border border-[#e5e7eb] bg-white p-4">
@@ -197,8 +197,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <input
               id="hierarchy-search"
               type="search"
-              placeholder="Search courses, briefs…"
-              aria-label="Search courses, topics, and assignments"
+              placeholder="Search courses, assignments…"
+              aria-label="Search courses and assignments"
               class="w-full bg-transparent text-xs text-[#111827] placeholder-[#64748b] focus:outline-none"
             />
             <span class="font-mono-code shrink-0 rounded bg-[#f1f3f7] px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">⌘K</span>
@@ -347,7 +347,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     aria-modal="true"
     aria-labelledby="crud-modal-title"
   >
-    <div class="w-full max-w-md rounded-xl border border-[#e5e7eb] bg-white p-5">
+    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#e5e7eb] bg-white p-5">
       <div class="flex items-center justify-between border-b border-[#e5e7eb] pb-3">
         <h2 id="crud-modal-title" class="text-sm font-semibold text-[#111827]">Modal</h2>
         <button id="crud-modal-close" type="button" aria-label="Close modal" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#4b5563] hover:bg-[#f1f3f7]">

@@ -497,4 +497,25 @@ describe("Courses -> Topics -> Assignments hierarchy API", () => {
     const delMissing = await request(app).delete(`/api/tasks/${taskId}`);
     expect(delMissing.status).toBe(404);
   });
+
+  it("creates an assignment directly under a course via POST /api/courses/:courseId/assignments", async () => {
+    const app = createApp({ repo: createInMemoryRepo() });
+    const courseRes = await request(app)
+      .post("/api/courses")
+      .send({ code: "CSCI 4010", title: "Compilers" });
+    expect(courseRes.status).toBe(201);
+    const courseId = courseRes.body.id as string;
+
+    const assignRes = await request(app)
+      .post(`/api/courses/${courseId}/assignments`)
+      .send({ title: "Lexer & Parser Lab", weightPct: 30 });
+    expect(assignRes.status).toBe(201);
+    expect(assignRes.body.title).toBe("Lexer & Parser Lab");
+    expect(assignRes.body.weightPct).toBe(30);
+
+    const listRes = await request(app).get("/api/courses");
+    expect(listRes.status).toBe(200);
+    expect(listRes.body[0].topics[0].assignments).toHaveLength(1);
+    expect(listRes.body[0].topics[0].assignments[0].title).toBe("Lexer & Parser Lab");
+  });
 });

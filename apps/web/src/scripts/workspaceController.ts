@@ -27,6 +27,7 @@ import {
   addCourseMemberByEmail,
   createAssignment,
   createCourse,
+  createCourseAssignment,
   createCourseInviteLink,
   createSprintTasks,
   createTopic,
@@ -92,7 +93,7 @@ type ModalMode =
   | { kind: "edit-course"; course: CourseNode }
   | { kind: "create-topic"; courseId: string }
   | { kind: "edit-topic"; topic: TopicNode }
-  | { kind: "create-assignment"; topicId: string }
+  | { kind: "create-assignment"; courseId: string }
   | { kind: "edit-assignment"; assignment: AssignmentNode }
   | { kind: "byok-settings" }
   | { kind: "manage-members"; course: CourseNode }
@@ -146,6 +147,24 @@ const ICON_EDIT = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="
 const ICON_TRASH = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#0f766e]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
+
+async function readFileAsBase64(file: File): Promise<{
+  fileBase64: string;
+  mimeType: string;
+  fileName: string;
+}> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return {
+    fileBase64: btoa(binary),
+    mimeType: file.type || "application/octet-stream",
+    fileName: file.name,
+  };
+}
 
 function toDatetimeLocalValue(iso: string | null): string {
   if (!iso) return "";
@@ -458,88 +477,54 @@ export function initWorkspace(): void {
       .map((course) => {
         const courseExpanded =
           searchQuery.trim().length > 0 || state.expandedCourseIds.includes(course.id);
+        const courseAssignments = course.topics.flatMap((t) => t.assignments);
 
-        const topicsHtml = courseExpanded
-          ? course.topics.length === 0
-            ? `<div class="pl-4 py-1">
-                <button type="button" data-action="new-topic" data-course-id="${escapeHtml(course.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add topic</button>
+        const assignmentsHtml = courseExpanded
+          ? courseAssignments.length === 0
+            ? `<div class="py-1 pl-5">
+                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add assignment</button>
                </div>`
-            : course.topics
-              .map((topic) => {
-                const topicExpanded =
-                  searchQuery.trim().length > 0 || state.expandedTopicIds.includes(topic.id);
+            : `<div class="mt-0.5 space-y-0.5 pl-4">${courseAssignments
+                .map((assignment) => {
+                  const isSelected = assignment.id === state.selectedAssignmentId;
+                  const dueLabel = formatShortDue(assignment.dueAt);
+                  const statusBadge =
+                    assignment.status === "DONE"
+                      ? ICON_CHECK
+                      : dueLabel
+                        ? `<span class="tabular-nums rounded-full border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(dueLabel)}</span>`
+                        : `<span class="font-mono-code text-[10px] text-[#64748b]">${assignment.weightPct}%</span>`;
 
-                const assignmentsHtml = topicExpanded
-                  ? topic.assignments.length === 0
-                    ? `<div class="py-1 pl-2">
-                        <button type="button" data-action="new-assignment" data-topic-id="${escapeHtml(topic.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add assignment</button>
-                       </div>`
-                    : topic.assignments
-                      .map((assignment) => {
-                        const isSelected = assignment.id === state.selectedAssignmentId;
-                        const dueLabel = formatShortDue(assignment.dueAt);
-                        const statusBadge =
-                          assignment.status === "DONE"
-                            ? ICON_CHECK
-                            : dueLabel
-                              ? `<span class="tabular-nums rounded-full border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(dueLabel)}</span>`
-                              : `<span class="font-mono-code text-[10px] text-[#64748b]">${assignment.weightPct}%</span>`;
-
-                        return `
-                          <div class="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 ${
-                            isSelected
-                              ? "border border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
-                              : "text-[#4b5563] hover:bg-[#f1f3f7]"
-                          }">
-                            <button
-                              type="button"
-                              data-action="select-assignment"
-                              data-id="${escapeHtml(assignment.id)}"
-                              class="flex-1 truncate text-left text-xs"
-                            >
-                              ${escapeHtml(assignment.title)}
-                            </button>
-                            <div class="flex items-center gap-1">
-                              ${statusBadge}
-                              <button
-                                type="button"
-                                title="Delete assignment"
-                                aria-label="Delete assignment"
-                                data-action="delete-assignment"
-                                data-id="${escapeHtml(assignment.id)}"
-                                data-label="${escapeHtml(assignment.title)}"
-                                class="hidden rounded p-0.5 text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex"
-                              >${ICON_TRASH}</button>
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join("")
-                  : "";
-
-                return `
-                  <div class="pl-3">
-                    <div class="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1 hover:bg-[#f1f3f7]">
+                  return `
+                    <div class="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 ${
+                      isSelected
+                        ? "border border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
+                        : "text-[#4b5563] hover:bg-[#f1f3f7]"
+                    }">
                       <button
                         type="button"
-                        data-action="toggle-topic"
-                        data-id="${escapeHtml(topic.id)}"
-                        class="flex flex-1 items-center gap-1.5 truncate text-left font-medium text-[#4b5563]"
+                        data-action="select-assignment"
+                        data-id="${escapeHtml(assignment.id)}"
+                        class="flex-1 truncate text-left text-xs"
                       >
-                        ${topicExpanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
-                        <span class="truncate">${escapeHtml(topic.title)}</span>
+                        ${escapeHtml(assignment.title)}
                       </button>
-                      <div class="flex items-center gap-0.5">
-                        <button type="button" title="Add assignment" aria-label="Add assignment" data-action="new-assignment" data-topic-id="${escapeHtml(topic.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
-                        <button type="button" title="Edit topic" aria-label="Edit topic" data-action="edit-topic" data-id="${escapeHtml(topic.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#4b5563] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
-                        <button type="button" title="Delete topic" aria-label="Delete topic" data-action="delete-topic" data-id="${escapeHtml(topic.id)}" data-label="${escapeHtml(topic.title)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex">${ICON_TRASH}</button>
+                      <div class="flex items-center gap-1">
+                        ${statusBadge}
+                        <button
+                          type="button"
+                          title="Delete assignment"
+                          aria-label="Delete assignment"
+                          data-action="delete-assignment"
+                          data-id="${escapeHtml(assignment.id)}"
+                          data-label="${escapeHtml(assignment.title)}"
+                          class="hidden rounded p-0.5 text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex"
+                        >${ICON_TRASH}</button>
                       </div>
                     </div>
-                    <div class="mt-0.5 space-y-0.5 pl-3">${assignmentsHtml}</div>
-                  </div>
-                `;
-              })
-              .join("")
+                  `;
+                })
+                .join("")}</div>`
           : "";
 
         return `
@@ -557,12 +542,12 @@ export function initWorkspace(): void {
               </button>
               <div class="flex items-center gap-0.5">
                 <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#3b49df] hover:bg-[#eef0ff] group-hover:inline-block">Team</button>
-                <button type="button" title="Add topic" aria-label="Add topic" data-action="new-topic" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
+                <button type="button" title="Add assignment" aria-label="Add assignment" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
                 <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#4b5563] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
                 <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
             </div>
-            ${topicsHtml}
+            ${assignmentsHtml}
           </div>
         `;
       })
@@ -896,7 +881,7 @@ export function initWorkspace(): void {
             <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
               <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">01</div>
               <div class="mt-1 font-semibold text-[#111827]">Add Course</div>
-              <div class="mt-0.5 text-[11px] text-[#64748b]">Organize topics &amp; rubrics.</div>
+              <div class="mt-0.5 text-[11px] text-[#64748b]">Organize assignments &amp; rubrics.</div>
             </div>
             <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
               <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">02</div>
@@ -929,11 +914,9 @@ export function initWorkspace(): void {
       teamMembersRaw = currentUser.name;
     }
 
-    const { course, topic, assignment } = selected;
+    const { course, assignment } = selected;
     centerHeaderEl!.innerHTML = `
       <span class="font-mono-code font-medium text-[#64748b]">${escapeHtml(course.code)}</span>
-      <span class="text-[#cbd5e1]">/</span>
-      <span class="truncate text-[#4b5563]">${escapeHtml(topic.title)}</span>
       <span class="text-[#cbd5e1]">/</span>
       <span class="truncate font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
     `;
@@ -1293,15 +1276,7 @@ export function initWorkspace(): void {
       let mimeType: string | undefined;
       let fileName: string | undefined;
       if (file) {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        fileBase64 = btoa(binary);
-        mimeType = file.type || "application/octet-stream";
-        fileName = file.name;
+        ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
       }
 
       setButtonBusy(submitBtn, true, "Parsing…");
@@ -1505,23 +1480,40 @@ export function initWorkspace(): void {
       modalFieldsEl.innerHTML = `
         <label class="block text-xs">
           <span class="font-medium text-[#4b5563]">Assignment Title</span>
-          <input name="title" required maxlength="160" placeholder="Raft Consensus Lab" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          <input name="title" required autofocus maxlength="160" placeholder="Raft Consensus Lab" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
         </label>
-        <div class="grid grid-cols-2 gap-2.5">
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Weight (%)</span>
-            <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <div class="space-y-2">
+          <span class="block text-xs font-medium text-[#4b5563]">Drop Assignment Brief <span class="font-normal text-[#64748b]">(Optional · AI auto-splits tasks)</span></span>
+          <label class="brief-dropzone block cursor-pointer rounded-lg p-3.5 text-center">
+            <span class="block text-xs font-semibold text-[#3b49df]">Drop PDF or rubric screenshot, or browse</span>
+            <span class="mt-0.5 block text-[11px] text-[#64748b]">Supports PDF, PNG, JPG</span>
+            <input id="modal-brief-file-input" type="file" accept=".pdf,image/*" class="mt-2 block w-full text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
           </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Due Date</span>
-            <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-          </label>
+          <textarea name="briefText" rows="3" placeholder="Or paste assignment brief / rubric text…" class="w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"></textarea>
         </div>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Description</span>
-          <textarea name="description" rows="3" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none"></textarea>
-        </label>
+        <details class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-2">
+          <summary class="cursor-pointer select-none text-[11px] font-medium text-[#4b5563]">Optional: due date &amp; weight %</summary>
+          <div class="mt-2.5 grid grid-cols-2 gap-2.5">
+            <label class="block text-xs">
+              <span class="font-medium text-[#4b5563]">Weight (%)</span>
+              <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+            </label>
+            <label class="block text-xs">
+              <span class="font-medium text-[#4b5563]">Due Date</span>
+              <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+            </label>
+          </div>
+        </details>
       `;
+
+      const modalFileEl = document.getElementById("modal-brief-file-input") as HTMLInputElement | null;
+      const modalBriefTextEl = modalFieldsEl.querySelector<HTMLTextAreaElement>("textarea[name='briefText']");
+      const syncCreateBtnLabel = () => {
+        const hasBrief = Boolean(modalFileEl?.files?.length) || Boolean(modalBriefTextEl?.value.trim());
+        modalSubmitEl.textContent = hasBrief ? "Create & Parse Brief" : "Create Assignment";
+      };
+      modalFileEl?.addEventListener("change", syncCreateBtnLabel);
+      modalBriefTextEl?.addEventListener("input", syncCreateBtnLabel);
     } else if (mode.kind === "edit-assignment") {
       modalTitleEl.textContent = "Edit Assignment";
       modalSubmitEl.textContent = "Save Assignment";
@@ -1831,20 +1823,94 @@ export function initWorkspace(): void {
         });
         showToast("Topic updated");
       } else if (activeModal.kind === "create-assignment") {
+        const targetCourseId = activeModal.courseId;
         const dueRaw = String(fd.get("dueAt") ?? "").trim();
-        const descRaw = String(fd.get("description") ?? "").trim();
-        const created = await createAssignment(activeModal.topicId, {
+        const briefText = String(fd.get("briefText") ?? "").trim();
+        const weightPct = Number(fd.get("weightPct") ?? 20);
+        const modalFileEl = document.getElementById("modal-brief-file-input") as HTMLInputElement | null;
+        const file = modalFileEl?.files?.[0];
+
+        const created = await createCourseAssignment(targetCourseId, {
           title: String(fd.get("title") ?? "").trim(),
-          weightPct: Number(fd.get("weightPct") ?? 0),
+          weightPct,
           dueAt: dueRaw ? new Date(dueRaw).toISOString() : null,
-          description: descRaw || null,
+          description: briefText || null,
         });
+
+        let toastMsg = "Assignment created";
+        if (file || briefText) {
+          setButtonBusy(modalSubmitEl, true, "Parsing brief…");
+          try {
+            let fileBase64: string | undefined;
+            let mimeType: string | undefined;
+            let fileName: string | undefined;
+            if (file) {
+              ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
+            }
+            const targetCourse = courses.find((c) => c.id === targetCourseId);
+            const courseMembers =
+              targetCourse?.members && targetCourse.members.length > 0
+                ? targetCourse.members.map((m) => m.name)
+                : currentUser
+                  ? [currentUser.name]
+                  : parseTeamMembersInput(teamMembersRaw);
+
+            const parsed = await parseAssignmentBrief(
+              {
+                text: briefText || undefined,
+                fileBase64,
+                mimeType,
+                fileName,
+                teamMembers: courseMembers,
+              },
+              buildByokRequestHeaders(byokConfig)
+            );
+            parsedBrief = parsed;
+
+            const patch: { weightPct?: number; dueAt?: string | null; description?: string | null } = {};
+            if (parsed.weightPct !== null && weightPct === 20) {
+              patch.weightPct = parsed.weightPct;
+            }
+            if (parsed.dueAt && !dueRaw) {
+              patch.dueAt = parsed.dueAt;
+            }
+            if (parsed.summary && !briefText) {
+              patch.description = parsed.summary;
+            }
+            if (Object.keys(patch).length > 0) {
+              await updateAssignment(created.id, patch);
+            }
+
+            if (parsed.tasks.length > 0) {
+              await createSprintTasks(
+                created.id,
+                parsed.tasks.map((t) => ({
+                  title: t.title,
+                  assignee: t.assignee,
+                  estimatedHours: t.estimatedHours,
+                  priority: t.priority,
+                }))
+              );
+              toastMsg = `Assignment created & split into ${parsed.tasks.length} task(s)`;
+            } else {
+              toastMsg = "Assignment created & brief parsed";
+            }
+          } catch {
+            toastMsg = "Assignment created (brief parsing skipped)";
+          }
+        }
+
+        activeView = "workspace";
         persistState({
           ...state,
           selectedAssignmentId: created.id,
+          activeTab: "rubric",
+          expandedCourseIds: state.expandedCourseIds.includes(activeModal.courseId)
+            ? state.expandedCourseIds
+            : [...state.expandedCourseIds, activeModal.courseId],
           activeMobilePane: "workspace",
         });
-        showToast("Assignment created");
+        showToast(toastMsg);
       } else if (activeModal.kind === "edit-assignment") {
         const dueRaw = String(fd.get("dueAt") ?? "").trim();
         await updateAssignment(activeModal.assignment.id, {
@@ -1965,8 +2031,8 @@ export function initWorkspace(): void {
         id: target.dataset.id,
         label: target.dataset.label ?? "Topic",
       });
-    } else if (action === "new-assignment" && target.dataset.topicId) {
-      openModal({ kind: "create-assignment", topicId: target.dataset.topicId });
+    } else if (action === "new-assignment" && target.dataset.courseId) {
+      openModal({ kind: "create-assignment", courseId: target.dataset.courseId });
     } else if (action === "edit-assignment") {
       const assignment = courses
         .flatMap((c) => c.topics)

@@ -774,60 +774,124 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
-  app.post("/api/topics/:topicId/assignments", async (req, res, next) => {
+  function parseAssignmentPayload(body: Record<string, unknown> | undefined):
+    | {
+        ok: true;
+        data: {
+          title: string;
+          weightPct?: number;
+          dueAt?: string | null;
+          status?: AssignmentStatus;
+          description?: string | null;
+        };
+      }
+    | { ok: false; error: string } {
+    const title = parseTrimmedString(body?.title, 160);
+    if (!title) {
+      return { ok: false, error: "Assignment title (1-160) is required." };
+    }
+
+    let weightPct: number | undefined;
+    if (body?.weightPct !== undefined) {
+      const parsedWeight = parseWeightPct(body.weightPct);
+      if (parsedWeight === null) {
+        return { ok: false, error: "weightPct must be an integer between 0 and 100." };
+      }
+      weightPct = parsedWeight;
+    }
+
+    let dueAt: string | null | undefined;
+    if (body?.dueAt !== undefined) {
+      const parsedDue = parseDueAt(body.dueAt);
+      if (parsedDue === "invalid") {
+        return { ok: false, error: "dueAt must be a valid ISO-8601 date string or null." };
+      }
+      dueAt = parsedDue;
+    }
+
+    let status: AssignmentStatus | undefined;
+    if (body?.status !== undefined) {
+      const parsedStatus = parseStatus(body.status);
+      if (!parsedStatus) {
+        return { ok: false, error: "status must be TODO, IN_PROGRESS, or DONE." };
+      }
+      status = parsedStatus;
+    }
+
+    let description: string | null | undefined;
+    if (body?.description !== undefined) {
+      if (body.description !== null && typeof body.description !== "string") {
+        return { ok: false, error: "description must be a string or null." };
+      }
+      description = body.description;
+    }
+
+    return { ok: true, data: { title, weightPct, dueAt, status, description } };
+  }
+
+  app.post("/api/courses/:courseId/assignments", async (req, res, next) => {
     try {
-      const title = parseTrimmedString(req.body?.title, 160);
-      if (!title) {
-        res.status(400).json({ error: "Assignment title (1-160) is required." });
+      const authUser = resolveAuthUser(req);
+      if (requireAuth && repo.getCourseMembership) {
+        const membership = await repo.getCourseMembership(
+          req.params.courseId,
+          authUser.id
+        );
+        if (!membership) {
+          res.status(404).json({ error: "Course not found." });
+          return;
+        }
+      }
+
+      const parsed = parseAssignmentPayload(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
         return;
       }
 
-      let weightPct: number | undefined;
-      if (req.body?.weightPct !== undefined) {
-        const parsedWeight = parseWeightPct(req.body.weightPct);
-        if (parsedWeight === null) {
-          res.status(400).json({ error: "weightPct must be an integer between 0 and 100." });
-          return;
-        }
-        weightPct = parsedWeight;
+      const visibleCourses = (await repo.listCourses(
+        requireAuth ? authUser.id : undefined
+      )) as Array<{ id: string; topics?: Array<{ id: string }> }>;
+      const course = visibleCourses.find((c) => c.id === req.params.courseId);
+      if (!course) {
+        res.status(404).json({ error: "Course not found." });
+        return;
       }
 
-      let dueAt: string | null | undefined;
-      if (req.body?.dueAt !== undefined) {
-        const parsedDue = parseDueAt(req.body.dueAt);
-        if (parsedDue === "invalid") {
-          res.status(400).json({ error: "dueAt must be a valid ISO-8601 date string or null." });
+      let targetTopicId = course.topics?.[0]?.id;
+      if (!targetTopicId) {
+        const defaultTopic = (await repo.createTopic(course.id, {
+          title: "General",
+          order: 0,
+        })) as { id: string } | null;
+        if (!defaultTopic) {
+          res.status(404).json({ error: "Course not found." });
           return;
         }
-        dueAt = parsedDue;
+        targetTopicId = defaultTopic.id;
       }
 
-      let status: AssignmentStatus | undefined;
-      if (req.body?.status !== undefined) {
-        const parsedStatus = parseStatus(req.body.status);
-        if (!parsedStatus) {
-          res.status(400).json({ error: "status must be TODO, IN_PROGRESS, or DONE." });
-          return;
-        }
-        status = parsedStatus;
+      const assignment = await repo.createAssignment(targetTopicId, parsed.data);
+      if (!assignment) {
+        res.status(404).json({ error: "Course not found." });
+        return;
       }
 
-      let description: string | null | undefined;
-      if (req.body?.description !== undefined) {
-        if (req.body.description !== null && typeof req.body.description !== "string") {
-          res.status(400).json({ error: "description must be a string or null." });
-          return;
-        }
-        description = req.body.description;
+      res.status(201).json(assignment);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/topics/:topicId/assignments", async (req, res, next) => {
+    try {
+      const parsed = parseAssignmentPayload(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.error });
+        return;
       }
 
-      const assignment = await repo.createAssignment(req.params.topicId, {
-        title,
-        description,
-        weightPct,
-        dueAt,
-        status,
-      });
+      const assignment = await repo.createAssignment(req.params.topicId, parsed.data);
 
       if (!assignment) {
         res.status(404).json({ error: "Topic not found." });

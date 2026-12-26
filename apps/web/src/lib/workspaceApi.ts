@@ -135,6 +135,25 @@ export function deleteTopic(topicId: string): Promise<void> {
   });
 }
 
+export function createCourseAssignment(
+  courseId: string,
+  input: {
+    title: string;
+    description?: string | null;
+    weightPct?: number;
+    dueAt?: string | null;
+    status?: AssignmentStatus;
+  }
+): Promise<AssignmentNode> {
+  return requestJson<AssignmentNode>(
+    `/api/courses/${encodeURIComponent(courseId)}/assignments`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
 export function createAssignment(
   topicId: string,
   input: {
