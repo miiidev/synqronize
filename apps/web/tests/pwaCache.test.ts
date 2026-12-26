@@ -32,7 +32,7 @@ function createInMemoryCacheStore(): CacheStoreLike {
 }
 
 describe("pwaCache", () => {
-  it("classifies requests into network-only, network-first-api, and cache-first-static", () => {
+  it("classifies requests into network-only, network-first-api, network-first-navigation, and cache-first-static", () => {
     expect(classifyRequest("https://synqronize.app/api/health", "GET")).toBe("network-only");
     expect(classifyRequest("https://synqronize.app/api/courses", "POST")).toBe("network-only");
     expect(classifyRequest("https://synqronize.app/api/assignments/a1", "PATCH")).toBe(
@@ -47,7 +47,9 @@ describe("pwaCache", () => {
     expect(classifyRequest("https://synqronize.app/api/assignments/a1", "GET")).toBe(
       "network-first-api"
     );
-    expect(classifyRequest("https://synqronize.app/", "GET")).toBe("cache-first-static");
+    expect(classifyRequest("https://synqronize.app/", "GET")).toBe(
+      "network-first-navigation"
+    );
     expect(classifyRequest("https://synqronize.app/manifest.webmanifest", "GET")).toBe(
       "cache-first-static"
     );
@@ -57,6 +59,43 @@ describe("pwaCache", () => {
     expect(classifyRequest("https://synqronize.app/icons/icon-192.svg", "GET")).toBe(
       "cache-first-static"
     );
+  });
+
+  it("uses network-first for HTML navigation so deploys never serve stale index.html", async () => {
+    const cacheStore = createInMemoryCacheStore();
+    const url = "https://synqronize.app/";
+
+    const v1 = await handleFetchWithStrategy(
+      new Request(url, { method: "GET" }),
+      cacheStore,
+      async () =>
+        new Response("<html>v1</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        })
+    );
+    expect(await v1.text()).toBe("<html>v1</html>");
+
+    const v2 = await handleFetchWithStrategy(
+      new Request(url, { method: "GET" }),
+      cacheStore,
+      async () =>
+        new Response("<html>v2</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        })
+    );
+    expect(await v2.text()).toBe("<html>v2</html>");
+
+    const offline = await handleFetchWithStrategy(
+      new Request(url, { method: "GET" }),
+      cacheStore,
+      async () => {
+        throw new Error("Offline");
+      }
+    );
+    expect(offline.headers.get("X-Synqronize-Cache")).toBe("HIT");
+    expect(await offline.text()).toBe("<html>v2</html>");
   });
 
   it("caches GET /api/courses on network success and falls back to cache when offline", async () => {
@@ -146,13 +185,13 @@ describe("pwaCache", () => {
     expect(healthRes.status).toBe(200);
   });
 
-  it("identifies stale cache names for pruning", () => {
+  it("identifies stale cache names including synqronize-static-v1 for pruning", () => {
     const stale = getStaleCacheNames([
       STATIC_CACHE_NAME,
       API_CACHE_NAME,
-      "synqronize-static-v0",
+      "synqronize-static-v1",
       "legacy-cache",
     ]);
-    expect(stale).toEqual(["synqronize-static-v0", "legacy-cache"]);
+    expect(stale).toEqual(["synqronize-static-v1", "legacy-cache"]);
   });
 });

@@ -855,7 +855,7 @@ export function createApp(deps: AppDeps = {}): Express {
     app.use(
       express.static(webDistDir, {
         setHeaders(res, filePath) {
-          if (filePath.endsWith("sw.js")) {
+          if (filePath.endsWith("sw.js") || filePath.endsWith("index.html")) {
             res.setHeader("Cache-Control", "no-cache");
           } else if (filePath.endsWith(".webmanifest")) {
             res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
@@ -863,7 +863,8 @@ export function createApp(deps: AppDeps = {}): Express {
         },
       })
     );
-    app.get(/^(?!\/api).*/, (_req, res) => {
+    app.get(/^(?!\/api|\/_astro\/|\/socket\.io).*/, (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(webDistDir, "index.html"));
     });
   }

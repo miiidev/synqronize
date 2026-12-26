@@ -169,13 +169,19 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await courseWrapper.hover();
     await courseWrapper.locator("button[data-action='new-topic']").click();
     await page.locator("#crud-modal-fields input[name='title']").fill("Raft Consensus");
-    await page.locator("#crud-modal-submit").click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/topics") && res.request().method() === "POST"
+      ),
+      page.locator("#crud-modal-submit").click(),
+    ]);
 
     const topicRow = page
       .locator("#hierarchy-tree button[data-action='toggle-topic']")
       .filter({ hasText: "Raft Consensus" })
       .first();
-    await expect(topicRow).toBeVisible();
+    await expect(topicRow).toBeVisible({ timeout: 15_000 });
 
     // Create Assignment with XSS payload in title
     const topicWrapper = topicRow.locator("..");
@@ -308,8 +314,18 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       "END:VCALENDAR",
     ].join("\r\n");
     await page.locator("#ics-text-input").fill(validIcs);
-    await page.locator("#crud-modal-submit").click();
-    await expect(page.locator("#workspace-toast")).toContainText("Parsed 1 event(s)");
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/calendar/import") &&
+          res.request().method() === "POST"
+      ),
+      page.locator("#crud-modal-submit").click(),
+    ]);
+    await expect(page.locator("#workspace-toast")).toContainText(
+      "Parsed 1 event(s)",
+      { timeout: 15_000 }
+    );
   });
 
   test("4. Real-time collaboration across two simultaneous browser pages (Presence, Live Doc, Canvas, Chat)", async ({

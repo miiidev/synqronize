@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = "synqronize-static-v1";
+const STATIC_CACHE_NAME = "synqronize-static-v2";
 const API_CACHE_NAME = "synqronize-api-v1";
 const APP_SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/icon-192.svg"];
 
@@ -21,16 +21,22 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function classifyRequest(urlString, method) {
-  if (method.toUpperCase() !== "GET") {
+function classifyRequest(request, url) {
+  if (request.method.toUpperCase() !== "GET") {
     return "network-only";
   }
-  const url = new URL(urlString);
-  if (url.pathname === "/api/health") {
+  if (url.pathname === "/api/health" || url.pathname.startsWith("/socket.io")) {
     return "network-only";
   }
   if (url.pathname.startsWith("/api/")) {
     return "network-first-api";
+  }
+  if (
+    request.mode === "navigate" ||
+    url.pathname === "/" ||
+    url.pathname.endsWith(".html")
+  ) {
+    return "network-first-navigation";
   }
   return "cache-first-static";
 }
@@ -42,7 +48,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const strategy = classifyRequest(request.url, request.method);
+  const strategy = classifyRequest(request, url);
   if (strategy === "network-only") {
     return;
   }
@@ -77,6 +83,27 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (strategy === "network-first-navigation") {
+    event.respondWith(
+      caches.open(STATIC_CACHE_NAME).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          if (cached) {
+            return cached;
+          }
+          return new Response("Offline", { status: 503 });
+        }
+      })
+    );
+    return;
+  }
+
   event.respondWith(
     caches.open(STATIC_CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(request);
@@ -84,7 +111,8 @@ self.addEventListener("fetch", (event) => {
         return cached;
       }
       const response = await fetch(request);
-      if (response.ok) {
+      const contentType = response.headers.get("Content-Type") || "";
+      if (response.ok && !contentType.includes("text/html")) {
         cache.put(request, response.clone());
       }
       return response;

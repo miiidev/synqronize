@@ -1,8 +1,12 @@
-export const STATIC_CACHE_NAME = "synqronize-static-v1";
+export const STATIC_CACHE_NAME = "synqronize-static-v2";
 export const API_CACHE_NAME = "synqronize-api-v1";
 export const APP_SHELL_URLS = ["/", "/manifest.webmanifest"] as const;
 
-export type RequestStrategy = "network-only" | "network-first-api" | "cache-first-static";
+export type RequestStrategy =
+  | "network-only"
+  | "network-first-api"
+  | "network-first-navigation"
+  | "cache-first-static";
 
 export interface CacheBucketLike {
   match(url: string): Promise<Response | undefined>;
@@ -26,6 +30,10 @@ export function classifyRequest(urlString: string, method: string): RequestStrat
 
   if (url.pathname.startsWith("/api/")) {
     return "network-first-api";
+  }
+
+  if (url.pathname === "/" || url.pathname.endsWith(".html")) {
+    return "network-first-navigation";
   }
 
   return "cache-first-static";
@@ -78,6 +86,23 @@ export async function handleFetchWithStrategy(
     }
   }
 
+  if (strategy === "network-first-navigation") {
+    const staticCache = await cacheStore.open(STATIC_CACHE_NAME);
+    try {
+      const response = await networkFetch(request);
+      if (response.ok) {
+        await staticCache.put(request.url, response.clone());
+      }
+      return response;
+    } catch {
+      const cached = await staticCache.match(request.url);
+      if (cached) {
+        return withCacheHitHeader(cached);
+      }
+      return new Response("Offline", { status: 503 });
+    }
+  }
+
   const staticCache = await cacheStore.open(STATIC_CACHE_NAME);
   const cached = await staticCache.match(request.url);
   if (cached) {
@@ -85,7 +110,8 @@ export async function handleFetchWithStrategy(
   }
 
   const response = await networkFetch(request);
-  if (response.ok) {
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (response.ok && !contentType.includes("text/html")) {
     await staticCache.put(request.url, response.clone());
   }
   return response;
