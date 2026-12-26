@@ -468,6 +468,31 @@ export function initWorkspace(): void {
     };
   }
 
+  function persistLinkedReportUrl(assignment: AssignmentNode, reportUrl: string): void {
+    const existingLinks = Array.isArray(assignment.quickLinks)
+      ? [...assignment.quickLinks]
+      : [];
+    const liveIdx = existingLinks.findIndex(
+      (l) => l.label.trim().toLowerCase() === "live report"
+    );
+    if (liveIdx >= 0) {
+      if (existingLinks[liveIdx].url !== reportUrl) {
+        existingLinks[liveIdx] = { ...existingLinks[liveIdx], url: reportUrl };
+        assignment.quickLinks = existingLinks;
+        saveCachedCourses(window.localStorage, courses);
+        void updateAssignment(assignment.id, { quickLinks: existingLinks }).catch(() => {});
+      }
+    } else {
+      const nextLinks: QuickLinkNode[] = [
+        { id: `l-report-${Date.now().toString(36)}`, label: "Live Report", url: reportUrl },
+        ...existingLinks,
+      ];
+      assignment.quickLinks = nextLinks;
+      saveCachedCourses(window.localStorage, courses);
+      void updateAssignment(assignment.id, { quickLinks: nextLinks }).catch(() => {});
+    }
+  }
+
   function setButtonBusy(
     btn: HTMLButtonElement | null | undefined,
     busy: boolean,
@@ -475,8 +500,8 @@ export function initWorkspace(): void {
   ): void {
     if (!btn) return;
     if (busy) {
-      if (!btn.dataset.origLabel) {
-        btn.dataset.origLabel = btn.textContent ?? "";
+      if (!btn.dataset.origHtml) {
+        btn.dataset.origHtml = btn.innerHTML;
       }
       btn.disabled = true;
       btn.classList.add("opacity-70", "cursor-wait");
@@ -484,9 +509,9 @@ export function initWorkspace(): void {
     } else {
       btn.disabled = false;
       btn.classList.remove("opacity-70", "cursor-wait");
-      if (btn.dataset.origLabel !== undefined) {
-        btn.textContent = btn.dataset.origLabel;
-        delete btn.dataset.origLabel;
+      if (btn.dataset.origHtml !== undefined) {
+        btn.innerHTML = btn.dataset.origHtml;
+        delete btn.dataset.origHtml;
       }
     }
   }
@@ -1310,10 +1335,10 @@ export function initWorkspace(): void {
       centerHeaderExtraEl.innerHTML = `
         ${
           gcalUrl
-            ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]">GCal ↗</a>`
+            ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] sm:inline-flex">GCal ↗</a>`
             : ""
         }
-        <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]">Export .ics</a>
+        <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] sm:inline-flex">Export .ics</a>
       `;
     }
 
@@ -1849,29 +1874,7 @@ export function initWorkspace(): void {
       setButtonBusy(submitBtn, true, "Scanning…");
 
       try {
-        const existingLinks = Array.isArray(assignment.quickLinks)
-          ? [...assignment.quickLinks]
-          : [];
-        const liveIdx = existingLinks.findIndex(
-          (l) => l.label.trim().toLowerCase() === "live report"
-        );
-        if (liveIdx >= 0) {
-          if (existingLinks[liveIdx].url !== reportUrl) {
-            existingLinks[liveIdx] = { ...existingLinks[liveIdx], url: reportUrl };
-            assignment.quickLinks = existingLinks;
-            saveCachedCourses(window.localStorage, courses);
-            void updateAssignment(assignment.id, { quickLinks: existingLinks }).catch(() => {});
-          }
-        } else {
-          const nextLinks: QuickLinkNode[] = [
-            { id: `l-report-${Date.now().toString(36)}`, label: "Live Report", url: reportUrl },
-            ...existingLinks,
-          ];
-          assignment.quickLinks = nextLinks;
-          saveCachedCourses(window.localStorage, courses);
-          void updateAssignment(assignment.id, { quickLinks: nextLinks }).catch(() => {});
-        }
-
+        persistLinkedReportUrl(assignment, reportUrl);
         await runReportScan(assignment, { reportUrl });
       } finally {
         setButtonBusy(submitBtn, false);
@@ -2296,6 +2299,12 @@ export function initWorkspace(): void {
     modalBackdropEl?.classList.add("hidden");
     modalBackdropEl?.classList.remove("flex");
     modalErrorEl?.classList.add("hidden");
+    if (activeView === "home") {
+      const sel = document.getElementById("home-course-select") as HTMLSelectElement | null;
+      if (sel && sel.value === "__new__" && courses.length > 0) {
+        sel.value = courses[0].id;
+      }
+    }
   }
 
   function openModal(mode: ModalMode): void {
@@ -2950,6 +2959,15 @@ export function initWorkspace(): void {
     } else if (action === "delete-quick-link" && target.dataset.linkId) {
       const selected = findSelectedContext();
       if (selected?.assignment.quickLinks) {
+        const removed = selected.assignment.quickLinks.find(
+          (l) => l.id === target.dataset.linkId
+        );
+        if (
+          removed?.label.trim().toLowerCase() === "live report" &&
+          reportAutoSyncAssignmentId === selected.assignment.id
+        ) {
+          stopReportAutoSync();
+        }
         const next = selected.assignment.quickLinks.filter(
           (l) => l.id !== target.dataset.linkId
         );
@@ -2972,6 +2990,7 @@ export function initWorkspace(): void {
           showToast("Paste a public report URL first to enable auto-sync.", "error");
           return;
         }
+        persistLinkedReportUrl(selected.assignment, url);
         stopReportAutoSync();
         reportAutoSyncAssignmentId = selected.assignment.id;
         reportAutoSyncTimer = window.setInterval(() => {
