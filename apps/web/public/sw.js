@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = "synqronize-static-v2";
+const STATIC_CACHE_NAME = "synqronize-static-v3";
 const API_CACHE_NAME = "synqronize-api-v1";
 const APP_SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/icon-192.svg"];
 
