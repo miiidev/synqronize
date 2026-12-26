@@ -149,6 +149,8 @@ function createInMemoryRepo() {
         dueAt?: string | null;
         weightPct?: number;
         status?: string;
+        rubricItems?: Array<{ id: string; text: string; checked: boolean }>;
+        quickLinks?: Array<{ id: string; label: string; url: string }>;
       }
     ) {
       for (const course of courses) {
@@ -160,6 +162,12 @@ function createInMemoryRepo() {
             if (input.dueAt !== undefined) assignment.dueAt = input.dueAt;
             if (input.weightPct !== undefined) assignment.weightPct = input.weightPct;
             if (input.status !== undefined) assignment.status = input.status;
+            if (input.rubricItems !== undefined) {
+              (assignment as unknown as Record<string, unknown>).rubricItems = input.rubricItems;
+            }
+            if (input.quickLinks !== undefined) {
+              (assignment as unknown as Record<string, unknown>).quickLinks = input.quickLinks;
+            }
             return assignment;
           }
         }
@@ -517,5 +525,16 @@ describe("Courses -> Topics -> Assignments hierarchy API", () => {
     expect(listRes.status).toBe(200);
     expect(listRes.body[0].topics[0].assignments).toHaveLength(1);
     expect(listRes.body[0].topics[0].assignments[0].title).toBe("Lexer & Parser Lab");
+
+    const assignId = assignRes.body.id as string;
+    const patchRes = await request(app)
+      .patch(`/api/assignments/${assignId}`)
+      .send({
+        rubricItems: [{ id: "r1", text: "Support nested expressions", checked: true }],
+        quickLinks: [{ id: "l1", label: "GitHub Repo", url: "https://github.com/test/repo" }],
+      });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.rubricItems).toHaveLength(1);
+    expect(patchRes.body.quickLinks[0].label).toBe("GitHub Repo");
   });
 });

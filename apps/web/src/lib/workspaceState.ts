@@ -10,6 +10,18 @@ export interface SprintTaskNode {
   completed: boolean;
 }
 
+export interface RubricItemNode {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface QuickLinkNode {
+  id: string;
+  label: string;
+  url: string;
+}
+
 export interface AssignmentNode {
   id: string;
   title: string;
@@ -19,6 +31,8 @@ export interface AssignmentNode {
   status: AssignmentStatus;
   topicId: string;
   sprintTasks?: SprintTaskNode[];
+  rubricItems?: RubricItemNode[];
+  quickLinks?: QuickLinkNode[];
 }
 
 export interface TopicNode {

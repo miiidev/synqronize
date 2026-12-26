@@ -51,12 +51,26 @@ export interface UpdateTopicInput {
   order?: number;
 }
 
+export interface RubricItemDto {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface QuickLinkDto {
+  id: string;
+  label: string;
+  url: string;
+}
+
 export interface CreateAssignmentInput {
   title: string;
   description?: string | null;
   weightPct?: number;
   dueAt?: string | null;
   status?: AssignmentStatus;
+  rubricItems?: RubricItemDto[];
+  quickLinks?: QuickLinkDto[];
 }
 
 export interface UpdateAssignmentInput {
@@ -65,6 +79,8 @@ export interface UpdateAssignmentInput {
   weightPct?: number;
   dueAt?: string | null;
   status?: AssignmentStatus;
+  rubricItems?: RubricItemDto[];
+  quickLinks?: QuickLinkDto[];
 }
 
 export interface CreateSprintTaskInput {
@@ -319,6 +335,8 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
           weightPct: input.weightPct ?? 0,
           dueAt: input.dueAt ? new Date(input.dueAt) : null,
           status: input.status ?? "TODO",
+          ...(input.rubricItems !== undefined ? { rubricItems: input.rubricItems as unknown as object } : {}),
+          ...(input.quickLinks !== undefined ? { quickLinks: input.quickLinks as unknown as object } : {}),
           topicId,
         },
         include: ASSIGNMENT_INCLUDE,
@@ -346,6 +364,8 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
             ? { dueAt: input.dueAt === null ? null : new Date(input.dueAt) }
             : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.rubricItems !== undefined ? { rubricItems: input.rubricItems as unknown as object } : {}),
+          ...(input.quickLinks !== undefined ? { quickLinks: input.quickLinks as unknown as object } : {}),
         },
         include: ASSIGNMENT_INCLUDE,
       });

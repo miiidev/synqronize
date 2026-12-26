@@ -78,6 +78,8 @@ model Assignment {
   dueAt        DateTime?
   weightPct    Int               @default(0)
   status       String            @default("TODO")
+  rubricItems  Json              @default("[]")
+  quickLinks   Json              @default("[]")
   topicId      String
   topic        Topic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
   sprintTasks  SprintTask[]

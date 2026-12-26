@@ -1,5 +1,6 @@
 import cors from "cors";
 import express, { type Express } from "express";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,8 @@ import {
   type AssignmentStatus,
   type CreateSprintTaskInput,
   type HierarchyRepository,
+  type QuickLinkDto,
+  type RubricItemDto,
   type UpdateAssignmentInput,
   type UpdateCourseInput,
   type UpdateSprintTaskInput,
@@ -774,6 +777,41 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  function parseRubricItems(raw: unknown): RubricItemDto[] | null {
+    if (!Array.isArray(raw)) return null;
+    const items: RubricItemDto[] = [];
+    for (const item of raw.slice(0, 50)) {
+      if (!item || typeof item !== "object") return null;
+      const obj = item as Record<string, unknown>;
+      const text = parseTrimmedString(obj.text, 240);
+      if (!text) return null;
+      const id =
+        typeof obj.id === "string" && obj.id.trim()
+          ? obj.id.trim().slice(0, 64)
+          : crypto.randomUUID().slice(0, 8);
+      items.push({ id, text, checked: Boolean(obj.checked) });
+    }
+    return items;
+  }
+
+  function parseQuickLinks(raw: unknown): QuickLinkDto[] | null {
+    if (!Array.isArray(raw)) return null;
+    const links: QuickLinkDto[] = [];
+    for (const item of raw.slice(0, 30)) {
+      if (!item || typeof item !== "object") return null;
+      const obj = item as Record<string, unknown>;
+      const label = parseTrimmedString(obj.label, 80);
+      const url = parseTrimmedString(obj.url, 500);
+      if (!label || !url) return null;
+      const id =
+        typeof obj.id === "string" && obj.id.trim()
+          ? obj.id.trim().slice(0, 64)
+          : crypto.randomUUID().slice(0, 8);
+      links.push({ id, label, url });
+    }
+    return links;
+  }
+
   function parseAssignmentPayload(body: Record<string, unknown> | undefined):
     | {
         ok: true;
@@ -783,6 +821,8 @@ export function createApp(deps: AppDeps = {}): Express {
           dueAt?: string | null;
           status?: AssignmentStatus;
           description?: string | null;
+          rubricItems?: RubricItemDto[];
+          quickLinks?: QuickLinkDto[];
         };
       }
     | { ok: false; error: string } {
@@ -826,7 +866,28 @@ export function createApp(deps: AppDeps = {}): Express {
       description = body.description;
     }
 
-    return { ok: true, data: { title, weightPct, dueAt, status, description } };
+    let rubricItems: RubricItemDto[] | undefined;
+    if (body?.rubricItems !== undefined) {
+      const parsedRubric = parseRubricItems(body.rubricItems);
+      if (!parsedRubric) {
+        return { ok: false, error: "rubricItems must be an array of { id, text, checked }." };
+      }
+      rubricItems = parsedRubric;
+    }
+
+    let quickLinks: QuickLinkDto[] | undefined;
+    if (body?.quickLinks !== undefined) {
+      const parsedLinks = parseQuickLinks(body.quickLinks);
+      if (!parsedLinks) {
+        return { ok: false, error: "quickLinks must be an array of { id, label, url }." };
+      }
+      quickLinks = parsedLinks;
+    }
+
+    return {
+      ok: true,
+      data: { title, weightPct, dueAt, status, description, rubricItems, quickLinks },
+    };
   }
 
   app.post("/api/courses/:courseId/assignments", async (req, res, next) => {
@@ -958,6 +1019,22 @@ export function createApp(deps: AppDeps = {}): Express {
           return;
         }
         update.status = status;
+      }
+      if (req.body?.rubricItems !== undefined) {
+        const rubricItems = parseRubricItems(req.body.rubricItems);
+        if (!rubricItems) {
+          res.status(400).json({ error: "rubricItems must be an array of { id, text, checked }." });
+          return;
+        }
+        update.rubricItems = rubricItems;
+      }
+      if (req.body?.quickLinks !== undefined) {
+        const quickLinks = parseQuickLinks(req.body.quickLinks);
+        if (!quickLinks) {
+          res.status(400).json({ error: "quickLinks must be an array of { id, label, url }." });
+          return;
+        }
+        update.quickLinks = quickLinks;
       }
 
       if (Object.keys(update).length === 0) {

@@ -6,6 +6,8 @@ import type {
   CourseInviteNode,
   CourseMemberNode,
   CourseNode,
+  QuickLinkNode,
+  RubricItemNode,
   SprintTaskNode,
   TopicNode,
 } from "./workspaceState.js";
@@ -143,6 +145,8 @@ export function createCourseAssignment(
     weightPct?: number;
     dueAt?: string | null;
     status?: AssignmentStatus;
+    rubricItems?: RubricItemNode[];
+    quickLinks?: QuickLinkNode[];
   }
 ): Promise<AssignmentNode> {
   return requestJson<AssignmentNode>(
@@ -181,6 +185,8 @@ export function updateAssignment(
     weightPct?: number;
     dueAt?: string | null;
     status?: AssignmentStatus;
+    rubricItems?: RubricItemNode[];
+    quickLinks?: QuickLinkNode[];
   }
 ): Promise<AssignmentNode> {
   return requestJson<AssignmentNode>(

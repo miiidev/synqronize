@@ -7,7 +7,6 @@ import {
   saveByokConfig,
   type ByokLocalConfig,
   type ByokProvider,
-  type ByokStorageMode,
 } from "../lib/byokClient.js";
 import {
   buildGoogleCalendarUrl,
@@ -25,16 +24,13 @@ import {
 import {
   acceptInviteApi,
   addCourseMemberByEmail,
-  createAssignment,
   createCourse,
   createCourseAssignment,
   createCourseInviteLink,
   createSprintTasks,
-  createTopic,
   deleteAssignment,
   deleteCourse,
   deleteSprintTask,
-  deleteTopic,
   exchangeNeonTokenApi,
   fetchAuthConfig,
   fetchCourseMembers,
@@ -58,12 +54,10 @@ import {
   updateAssignment,
   updateCourse,
   updateSprintTask,
-  updateTopic,
   type ByokKeyMetadataDto,
   type ParsedBriefDto,
 } from "../lib/workspaceApi.js";
 import {
-  computeGridTemplate,
   filterHierarchy,
   loadCachedCourses,
   loadWorkspaceState,
@@ -78,9 +72,9 @@ import {
   type CourseMemberNode,
   type CourseNode,
   type MobilePane,
-  type TopicNode,
+  type QuickLinkNode,
+  type RubricItemNode,
   type WorkspacePersistedState,
-  type WorkspaceTab,
 } from "../lib/workspaceState.js";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -88,16 +82,28 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+type ActiveView = "home" | "studio" | "workspace" | "schedule" | "settings";
+type TaskFilter = "all" | "mine" | "remaining";
+
+interface StudioDraft {
+  courseId: string;
+  title: string;
+  fileName: string;
+  briefText: string;
+  weightPct: number;
+  dueAt: string | null;
+  teamMembers: string[];
+  parsed: ParsedBriefDto;
+  rubricItems: RubricItemNode[];
+}
+
 type ModalMode =
   | { kind: "create-course" }
   | { kind: "edit-course"; course: CourseNode }
-  | { kind: "create-topic"; courseId: string }
-  | { kind: "edit-topic"; topic: TopicNode }
   | { kind: "create-assignment"; courseId: string }
   | { kind: "edit-assignment"; assignment: AssignmentNode }
-  | { kind: "byok-settings" }
   | { kind: "manage-members"; course: CourseNode }
-  | { kind: "confirm-delete"; entityType: "course" | "topic" | "assignment"; id: string; label: string };
+  | { kind: "confirm-delete"; entityType: "course" | "assignment"; id: string; label: string };
 
 function escapeHtml(value: string): string {
   return value
@@ -140,13 +146,26 @@ function formatRelativeDue(iso: string | null): string {
   return formatShortDue(iso);
 }
 
-const ICON_CHEVRON_DOWN = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_PLUS = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
-const ICON_EDIT = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_TRASH = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#0f766e]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
+function getGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good morning";
+  if (hr < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "TM";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function isSamePerson(a: string, b: string): boolean {
+  const na = a.trim().toLowerCase();
+  const nb = b.trim().toLowerCase();
+  if (!na || !nb) return false;
+  return na === nb || na.startsWith(nb.split(" ")[0]) || nb.startsWith(na.split(" ")[0]);
+}
 
 async function readFileAsBase64(file: File): Promise<{
   fileBase64: string;
@@ -176,20 +195,26 @@ function toDatetimeLocalValue(iso: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
+const ICON_CHEVRON_DOWN = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_RIGHT = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_PLUS = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
+const ICON_EDIT = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_TRASH = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#0f766e]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
+
 export function initWorkspace(): void {
   const shellEl = document.getElementById("workspace-shell");
   const leftPaneEl = document.getElementById("pane-left");
   const centerPaneEl = document.getElementById("pane-center");
-  const rightPaneEl = document.getElementById("pane-right");
   const treeContainerEl = document.getElementById("hierarchy-tree");
   const searchInputEl = document.getElementById("hierarchy-search") as HTMLInputElement | null;
   const healthPillEl = document.getElementById("api-health-pill");
-  const installBtnEl = document.getElementById("pwa-install-btn");
   const offlineBannerEl = document.getElementById("offline-banner");
   const toastEl = document.getElementById("workspace-toast");
   const centerHeaderEl = document.getElementById("center-breadcrumb");
+  const centerHeaderExtraEl = document.getElementById("center-header-extra");
   const centerBodyEl = document.getElementById("center-workspace-body");
-  const scheduleBodyEl = document.getElementById("schedule-pane-body");
 
   const modalBackdropEl = document.getElementById("crud-modal-backdrop");
   const modalTitleEl = document.getElementById("crud-modal-title");
@@ -204,11 +229,9 @@ export function initWorkspace(): void {
     !shellEl ||
     !leftPaneEl ||
     !centerPaneEl ||
-    !rightPaneEl ||
     !treeContainerEl ||
     !centerHeaderEl ||
-    !centerBodyEl ||
-    !scheduleBodyEl
+    !centerBodyEl
   ) {
     return;
   }
@@ -227,12 +250,18 @@ export function initWorkspace(): void {
     courses,
     loadWorkspaceState(window.localStorage)
   );
+
   let activeModal: ModalMode | null = null;
-  let activeView: "workspace" | "settings" = "workspace";
+  let activeView: ActiveView = "home";
+  let activeTaskFilter: TaskFilter = "all";
+  let studioDraft: StudioDraft | null = null;
   let serverByokKeys: ByokKeyMetadataDto[] = [];
+  let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
   let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
   let isOffline = !navigator.onLine;
   let toastTimer: number | undefined;
+  let socketConnected = false;
+  let presenceMembers: PresenceMember[] = [];
 
   function setButtonBusy(
     btn: HTMLButtonElement | null | undefined,
@@ -257,65 +286,66 @@ export function initWorkspace(): void {
     }
   }
 
-  let socketConnected = false;
-  let presenceMembers: PresenceMember[] = [];
-  let parsedBrief: ParsedBriefDto | null = null;
-  let teamMembersRaw = "Syahmi, Aina, Faris";
-  let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
-
-  function renderByokBadge(): void {
-    const badge = document.getElementById("byok-status-badge");
-    if (badge) {
-      badge.textContent = formatByokBadge(byokConfig);
-    }
+  function persistState(next: WorkspacePersistedState): void {
+    state = next;
+    saveWorkspaceState(window.localStorage, state);
   }
 
-  function renderSettingsGearState(): void {
-    const gearBtn = document.getElementById("sidebar-settings-btn");
-    if (!gearBtn) return;
-    gearBtn.className =
-      activeView === "settings"
-        ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]"
-        : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]";
+  function showToast(message: string, tone: "info" | "error" = "info"): void {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.className =
+      tone === "error"
+        ? "fixed bottom-16 right-4 z-50 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2 text-xs font-medium text-[#be123c] shadow-sm lg:bottom-4"
+        : "fixed bottom-16 right-4 z-50 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3.5 py-2 text-xs font-medium text-[#3b49df] shadow-sm lg:bottom-4";
+    toastEl.classList.remove("hidden");
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.classList.add("hidden");
+    }, 3200);
   }
 
-  async function syncServerByokKeys(): Promise<void> {
-    try {
-      const res = await listByokKeys(byokConfig.userId);
-      serverByokKeys = res.keys;
-      const hasActive = serverByokKeys.some((k) => k.provider === byokConfig.provider);
-      byokConfig = {
-        ...byokConfig,
-        storageMode: "server",
-        browserApiKey: "",
-        serverHasKey: hasActive,
-      };
-      saveByokConfig(window.localStorage, byokConfig);
-      if (activeView === "settings") {
-        renderSettingsPage();
+  function findSelectedContext(): {
+    course: CourseNode;
+    assignment: AssignmentNode;
+  } | null {
+    if (!state.selectedAssignmentId) return null;
+    for (const course of courses) {
+      for (const topic of course.topics) {
+        for (const assignment of topic.assignments) {
+          if (assignment.id === state.selectedAssignmentId) {
+            return { course, assignment };
+          }
+        }
       }
-    } catch {
-      // ignore if offline or unauthenticated
     }
+    return null;
   }
 
   function renderPresence(): void {
     const pill = document.getElementById("presence-pill");
     const avatars = document.getElementById("presence-avatars");
+    const showPresence = activeView === "workspace";
     if (pill) {
       pill.textContent = formatPresenceLabel(presenceMembers.length, socketConnected);
-      pill.className = socketConnected
-        ? "tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]"
-        : "tabular-nums rounded-full bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-semibold text-[#4b5563]";
+      pill.className = showPresence
+        ? socketConnected
+          ? "tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]"
+          : "tabular-nums rounded-full bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-semibold text-[#4b5563]"
+        : "hidden";
     }
     if (avatars) {
-      avatars.innerHTML = presenceMembers
-        .slice(0, 4)
-        .map(
-          (m) =>
-            `<span title="${escapeHtml(m.userName)}" class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-[9px] font-bold text-white" style="background:${escapeHtml(m.color)}">${escapeHtml(m.initials)}</span>`
-        )
-        .join("");
+      if (!showPresence) {
+        avatars.innerHTML = "";
+      } else {
+        avatars.innerHTML = presenceMembers
+          .slice(0, 4)
+          .map(
+            (m) =>
+              `<span title="${escapeHtml(m.userName)}" class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-[9px] font-bold text-white" style="background:${escapeHtml(m.color)}">${escapeHtml(m.initials)}</span>`
+          )
+          .join("");
+      }
     }
   }
 
@@ -341,87 +371,109 @@ export function initWorkspace(): void {
     { userName: "Student", initials: "ST" }
   );
 
-  function persistState(next: WorkspacePersistedState): void {
-    state = next;
-    saveWorkspaceState(window.localStorage, state);
-  }
+  function renderNavHighlights(): void {
+    const homeBtn = document.getElementById("nav-home-btn");
+    const schedBtn = document.getElementById("nav-schedule-btn");
+    const gearBtn = document.getElementById("sidebar-settings-btn");
 
-  function showToast(message: string, tone: "info" | "error" = "info"): void {
-    if (!toastEl) return;
-    toastEl.textContent = message;
-    toastEl.className =
-      tone === "error"
-        ? "fixed bottom-16 right-4 z-50 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2 text-xs font-medium text-[#be123c] shadow-sm lg:bottom-4"
-        : "fixed bottom-16 right-4 z-50 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3.5 py-2 text-xs font-medium text-[#3b49df] shadow-sm lg:bottom-4";
-    toastEl.classList.remove("hidden");
-    if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toastEl.classList.add("hidden");
-    }, 3200);
-  }
+    if (homeBtn) {
+      const active = activeView === "home" || activeView === "studio";
+      homeBtn.className = active
+        ? "flex w-full items-center justify-between rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df]"
+        : "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f1f3f7] hover:text-[#111827]";
+    }
+    if (schedBtn) {
+      const active = activeView === "schedule";
+      schedBtn.className = active
+        ? "flex w-full items-center justify-between rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df]"
+        : "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f1f3f7] hover:text-[#111827]";
+    }
+    if (gearBtn) {
+      gearBtn.className =
+        activeView === "settings"
+          ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]"
+          : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]";
+    }
 
-  function findSelectedContext(): {
-    course: CourseNode;
-    topic: TopicNode;
-    assignment: AssignmentNode;
-  } | null {
-    if (!state.selectedAssignmentId) return null;
-    for (const course of courses) {
-      for (const topic of course.topics) {
-        for (const assignment of topic.assignments) {
-          if (assignment.id === state.selectedAssignmentId) {
-            return { course, topic, assignment };
-          }
-        }
+    const conflictSummary = detectAssignmentConflicts(courses);
+    const navBadge = document.getElementById("nav-conflict-badge");
+    if (navBadge) {
+      if (conflictSummary.conflicts.length > 0) {
+        navBadge.textContent = `${conflictSummary.conflicts.length} Conflict${conflictSummary.conflicts.length === 1 ? "" : "s"}`;
+        navBadge.classList.remove("hidden");
+      } else {
+        navBadge.classList.add("hidden");
       }
     }
-    return null;
+  }
+
+  async function syncServerByokKeys(): Promise<void> {
+    try {
+      const res = await listByokKeys(byokConfig.userId);
+      serverByokKeys = res.keys;
+      const firstOrActive =
+        serverByokKeys.find((k) => k.provider === byokConfig.provider) ?? serverByokKeys[0];
+      if (firstOrActive) {
+        byokConfig = {
+          ...byokConfig,
+          provider: firstOrActive.provider,
+          model: firstOrActive.model ?? byokConfig.model,
+          storageMode: "server",
+          browserApiKey: "",
+          serverHasKey: true,
+        };
+      } else {
+        byokConfig = {
+          ...byokConfig,
+          storageMode: "server",
+          browserApiKey: "",
+          serverHasKey: false,
+        };
+      }
+      saveByokConfig(window.localStorage, byokConfig);
+      if (activeView === "home" || activeView === "settings") {
+        renderMainCanvas();
+      }
+    } catch {
+      // ignore if offline or unauthenticated
+    }
   }
 
   function applyResponsiveLayout(): void {
     const isDesktop = window.innerWidth >= 1024;
     if (isDesktop) {
-      shellEl!.style.gridTemplateColumns = computeGridTemplate(
-        state.leftPaneCollapsed,
-        state.rightPaneCollapsed
-      );
+      shellEl!.style.gridTemplateColumns = state.leftPaneCollapsed ? "0px 1fr" : "248px 1fr";
       leftPaneEl!.classList.remove("hidden");
       leftPaneEl!.classList.add("flex");
       leftPaneEl!.classList.toggle("invisible", state.leftPaneCollapsed);
       leftPaneEl!.classList.toggle("border-r-0", state.leftPaneCollapsed);
       centerPaneEl!.classList.remove("hidden");
       centerPaneEl!.classList.add("flex");
-      rightPaneEl!.classList.remove("hidden");
-      rightPaneEl!.classList.add("flex");
-      rightPaneEl!.classList.toggle("invisible", state.rightPaneCollapsed);
-      rightPaneEl!.classList.toggle("border-l-0", state.rightPaneCollapsed);
     } else {
       shellEl!.style.gridTemplateColumns = "1fr";
       leftPaneEl!.classList.remove("invisible", "border-r-0");
-      rightPaneEl!.classList.remove("invisible", "border-l-0");
       leftPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "hierarchy");
       leftPaneEl!.classList.toggle("flex", state.activeMobilePane === "hierarchy");
-      centerPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "workspace");
-      centerPaneEl!.classList.toggle("flex", state.activeMobilePane === "workspace");
-      rightPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "schedule");
-      rightPaneEl!.classList.toggle("flex", state.activeMobilePane === "schedule");
+      centerPaneEl!.classList.toggle("hidden", state.activeMobilePane === "hierarchy");
+      centerPaneEl!.classList.toggle("flex", state.activeMobilePane !== "hierarchy");
     }
 
     document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((btn) => {
       const target = btn.dataset.mobilePane as MobilePane;
-      const active = target === state.activeMobilePane;
+      const active =
+        target === "schedule"
+          ? state.activeMobilePane !== "hierarchy" && activeView === "schedule"
+          : target === "workspace"
+            ? state.activeMobilePane !== "hierarchy" && activeView !== "schedule"
+            : state.activeMobilePane === "hierarchy";
       btn.className = active
         ? "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-[#3b49df]"
         : "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-[#4b5563]";
     });
 
     const toggleLeftBtn = document.getElementById("toggle-left-pane");
-    const toggleRightBtn = document.getElementById("toggle-right-pane");
     if (toggleLeftBtn) {
       toggleLeftBtn.textContent = state.leftPaneCollapsed ? "Show Sidebar" : "Hide Sidebar";
-    }
-    if (toggleRightBtn) {
-      toggleRightBtn.textContent = state.rightPaneCollapsed ? "Show Schedule" : "Hide Schedule";
     }
   }
 
@@ -431,11 +483,8 @@ export function initWorkspace(): void {
         <div class="space-y-2.5 p-1" aria-busy="true" aria-label="Loading workspace">
           <div class="skeleton-bar h-7 w-full"></div>
           <div class="ml-3 space-y-1.5">
-            <div class="skeleton-bar h-6 w-5/6"></div>
-            <div class="ml-3 space-y-1.5">
-              <div class="skeleton-bar h-7 w-full"></div>
-              <div class="skeleton-bar h-7 w-4/5"></div>
-            </div>
+            <div class="skeleton-bar h-7 w-5/6"></div>
+            <div class="skeleton-bar h-7 w-4/5"></div>
           </div>
           <div class="skeleton-bar h-7 w-11/12"></div>
         </div>
@@ -449,11 +498,11 @@ export function initWorkspace(): void {
       treeContainerEl!.innerHTML = `
         <div class="rounded-xl border border-dashed border-[#c7cefa] bg-white p-3.5 text-center">
           <p class="text-xs font-semibold text-[#111827]">No courses yet</p>
-          <p class="mt-1 text-[11px] text-[#4b5563]">Create a course or load the sample distributed systems workspace.</p>
+          <p class="mt-1 text-[11px] text-[#4b5563]">Drop a brief on Home or load a sample course.</p>
           <div class="mt-3 flex flex-col gap-1.5">
             <button type="button" data-action="seed-sample" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#3b49df] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2e3bc4]">
               ${ICON_SPARKLES}
-              <span>Seed Sample Workspace</span>
+              <span>Load Sample Course</span>
             </button>
             <button type="button" data-action="new-course" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#111827] hover:bg-[#f7f8fa]">
               + Add Course
@@ -482,11 +531,12 @@ export function initWorkspace(): void {
         const assignmentsHtml = courseExpanded
           ? courseAssignments.length === 0
             ? `<div class="py-1 pl-5">
-                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add assignment</button>
+                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add project</button>
                </div>`
             : `<div class="mt-0.5 space-y-0.5 pl-4">${courseAssignments
                 .map((assignment) => {
-                  const isSelected = assignment.id === state.selectedAssignmentId;
+                  const isSelected =
+                    activeView === "workspace" && assignment.id === state.selectedAssignmentId;
                   const dueLabel = formatShortDue(assignment.dueAt);
                   const statusBadge =
                     assignment.status === "DONE"
@@ -513,8 +563,8 @@ export function initWorkspace(): void {
                         ${statusBadge}
                         <button
                           type="button"
-                          title="Delete assignment"
-                          aria-label="Delete assignment"
+                          title="Delete project"
+                          aria-label="Delete project"
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
@@ -542,7 +592,7 @@ export function initWorkspace(): void {
               </button>
               <div class="flex items-center gap-0.5">
                 <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#3b49df] hover:bg-[#eef0ff] group-hover:inline-block">Team</button>
-                <button type="button" title="Add assignment" aria-label="Add assignment" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
+                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
                 <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#4b5563] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
                 <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
@@ -556,13 +606,989 @@ export function initWorkspace(): void {
     treeContainerEl!.innerHTML = `<div class="space-y-2">${html}</div>`;
   }
 
-  function renderSettingsPage(): void {
-    renderSettingsGearState();
+  function renderHomeView(): void {
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    manageMembersBtn?.classList.add("hidden");
+    manageMembersBtn?.classList.remove("inline-flex");
+    if (centerHeaderExtraEl) centerHeaderExtraEl.innerHTML = "";
+
+    const aiOpt =
+      BYOK_PROVIDER_OPTIONS.find((p) => p.id === byokConfig.provider) ??
+      BYOK_PROVIDER_OPTIONS[0];
+    const aiLabel = byokConfig.serverHasKey
+      ? `AI Ready · ${aiOpt.shortLabel} (${byokConfig.model || aiOpt.defaultModel})`
+      : "Autopilot · Heuristic Mode (Add AI Key)";
+
+    centerHeaderEl!.innerHTML = `
+      <span class="text-sm font-semibold text-[#111827]">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
+    `;
+    if (centerHeaderExtraEl) {
+      centerHeaderExtraEl.innerHTML = `
+        <button type="button" data-action="open-settings" id="byok-status-badge" class="rounded-full border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">
+          ${escapeHtml(aiLabel)}
+        </button>
+      `;
+    }
+
+    const allProjects = courses.flatMap((course) =>
+      course.topics.flatMap((t) =>
+        t.assignments.map((assignment) => ({ course, assignment }))
+      )
+    );
+    const conflictSummary = detectAssignmentConflicts(courses);
+
+    const courseOptionsHtml =
+      courses.length === 0
+        ? `<option value="__new__">+ Create default course (PROJ 101)</option>`
+        : [
+            ...courses.map(
+              (c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.code)} · ${escapeHtml(c.title)}</option>`
+            ),
+            `<option value="__new__">+ Create new course…</option>`,
+          ].join("");
+
+    const projectsGridHtml =
+      allProjects.length === 0
+        ? `
+          <div class="rounded-xl border border-dashed border-[#e5e7eb] bg-[#f7f8fa] p-6 text-center text-xs text-[#4b5563]">
+            <p class="font-semibold text-[#111827]">No group projects yet</p>
+            <p class="mt-1">Drop a brief above to launch your first project, or load a sample Distributed Systems workspace.</p>
+            <button type="button" data-action="seed-sample" class="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+              ${ICON_SPARKLES}
+              <span>Load Sample Course</span>
+            </button>
+          </div>
+        `
+        : `
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            ${allProjects
+              .map(({ course, assignment }) => {
+                const tasks = assignment.sprintTasks ?? [];
+                const done = tasks.filter((t) => t.completed).length;
+                const pct = tasks.length > 0 ? Math.round((done / tasks.length) * 100) : 0;
+                const hasConflict = conflictSummary.conflictingIds.has(assignment.id);
+                const relDue = formatRelativeDue(assignment.dueAt);
+                const duePill =
+                  assignment.status === "DONE"
+                    ? `<span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Done ✓</span>`
+                    : hasConflict
+                      ? `<span class="rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Conflict · ${escapeHtml(relDue)}</span>`
+                      : relDue
+                        ? `<span class="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309]">${escapeHtml(relDue)}</span>`
+                        : `<span class="rounded-full bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-medium text-[#4b5563]">No due date</span>`;
+
+                return `
+                  <button
+                    type="button"
+                    data-action="select-assignment"
+                    data-id="${escapeHtml(assignment.id)}"
+                    class="flex flex-col justify-between rounded-xl border border-[#e5e7eb] bg-white p-4 text-left hover:border-[#c7cefa] hover:bg-[#f7f8fa]"
+                  >
+                    <div class="w-full space-y-2">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-mono-code rounded bg-[#f1f3f7] px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(course.code)}</span>
+                        ${duePill}
+                      </div>
+                      <h3 class="truncate text-sm font-semibold text-[#111827]">${escapeHtml(assignment.title)}</h3>
+                    </div>
+                    <div class="mt-3 w-full space-y-1.5">
+                      <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
+                        <div class="h-full bg-[#3b49df]" style="width:${pct}%"></div>
+                      </div>
+                      <div class="flex items-center justify-between text-[11px] text-[#64748b]">
+                        <span class="tabular-nums">${done} / ${tasks.length} tasks (${pct}%)</span>
+                        <span>${course.members?.length ?? 1} member${(course.members?.length ?? 1) === 1 ? "" : "s"}</span>
+                      </div>
+                    </div>
+                  </button>
+                `;
+              })
+              .join("")}
+          </div>
+        `;
+
+    centerBodyEl!.innerHTML = `
+      <div class="mx-auto max-w-4xl space-y-7 p-6 sm:p-8">
+        <!-- Hero Brief Launcher Card -->
+        <form id="home-brief-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-6 sm:p-7">
+          <div>
+            <h1 class="text-xl font-bold text-[#111827] sm:text-2xl">Start a group project from your assignment brief</h1>
+            <p class="mt-1 text-xs text-[#4b5563]">Drop a PDF or rubric screenshot. Synqronize extracts deliverables, deadlines, and splits tasks fairly across your team.</p>
+          </div>
+
+          <label class="brief-dropzone block cursor-pointer rounded-xl p-6 text-center">
+            <span class="inline-block rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#3b49df]">PDF · SCREENSHOT · RUBRIC TEXT</span>
+            <span class="mt-2 block text-sm font-semibold text-[#111827]">Drop your assignment brief here, or click to browse</span>
+            <span class="mt-0.5 block text-xs text-[#64748b]">AI extracts title, due date, grading weight, rubric checklist &amp; balanced tasks</span>
+            <input id="home-brief-file" type="file" accept=".pdf,image/*" class="mx-auto mt-3 block max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
+          </label>
+
+          <textarea
+            id="home-brief-text"
+            name="briefText"
+            rows="3"
+            placeholder="Or paste assignment brief, rubric criteria, weight %, or milestones directly…"
+            class="w-full rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+          ></textarea>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="flex items-center gap-2 text-xs">
+                <span class="font-medium text-[#4b5563]">Course:</span>
+                <select id="home-course-select" name="courseId" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none">
+                  ${courseOptionsHtml}
+                </select>
+              </label>
+              <button
+                type="button"
+                data-action="new-blank-project"
+                class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
+              >
+                + Blank Project
+              </button>
+            </div>
+            <button
+              type="submit"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
+            >
+              ${ICON_SPARKLES}
+              <span>Analyze Brief &amp; Build Gameplan →</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Active Group Projects -->
+        <section class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[#111827]">Active Group Projects (${allProjects.length})</h2>
+            ${
+              conflictSummary.conflicts.length > 0
+                ? `<button type="button" data-action="nav-schedule" class="rounded-full bg-[#fff1f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#be123c] hover:underline">${conflictSummary.conflicts.length} deadline overlap${conflictSummary.conflicts.length === 1 ? "" : "s"} →</button>`
+                : ""
+            }
+          </div>
+          ${projectsGridHtml}
+        </section>
+      </div>
+    `;
+
+    const homeCourseSel = document.getElementById("home-course-select") as HTMLSelectElement | null;
+    homeCourseSel?.addEventListener("change", () => {
+      if (homeCourseSel.value === "__new__" && courses.length > 0) {
+        openModal({ kind: "create-course" });
+      }
+    });
+
+    const homeForm = document.getElementById("home-brief-form") as HTMLFormElement | null;
+    homeForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(homeForm);
+      const briefText = String(fd.get("briefText") ?? "").trim();
+      const fileEl = document.getElementById("home-brief-file") as HTMLInputElement | null;
+      const file = fileEl?.files?.[0];
+      if (!file && !briefText) {
+        showToast("Drop a PDF/screenshot or paste your assignment brief first.", "error");
+        return;
+      }
+
+      const submitBtn = homeForm.querySelector<HTMLButtonElement>("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Analyzing brief…");
+
+      try {
+        let selectedCourseId = String(fd.get("courseId") ?? "");
+        if (!selectedCourseId || selectedCourseId === "__new__") {
+          const createdCourse = await createCourse({
+            code: "PROJ 101",
+            title: "Group Projects",
+          });
+          selectedCourseId = createdCourse.id;
+          await refreshCourses();
+        }
+
+        const targetCourse = courses.find((c) => c.id === selectedCourseId) ?? courses[0];
+        const defaultMembers =
+          targetCourse?.members && targetCourse.members.length > 0
+            ? targetCourse.members.map((m) => m.name)
+            : currentUser
+              ? [currentUser.name]
+              : ["You"];
+
+        let fileBase64: string | undefined;
+        let mimeType: string | undefined;
+        let fileName = "Pasted Brief";
+        if (file) {
+          ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
+        }
+
+        const parsed = await parseAssignmentBrief(
+          {
+            text: briefText || undefined,
+            fileBase64,
+            mimeType,
+            fileName,
+            teamMembers: defaultMembers,
+          },
+          buildByokRequestHeaders(byokConfig)
+        );
+
+        const inferredTitle =
+          file?.name
+            ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
+            : (briefText.split(/\r?\n/)[0] ?? "").slice(0, 80).trim() || "New Group Project";
+
+        studioDraft = {
+          courseId: targetCourse.id,
+          title: inferredTitle,
+          fileName,
+          briefText,
+          weightPct: parsed.weightPct ?? 20,
+          dueAt: parsed.dueAt ?? null,
+          teamMembers: defaultMembers,
+          parsed,
+          rubricItems: parsed.requirements.map((req, idx) => ({
+            id: `rubric-${idx + 1}-${Date.now().toString(36)}`,
+            text: req,
+            checked: false,
+          })),
+        };
+        activeView = "studio";
+        renderMainCanvas();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to analyze brief", "error");
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+    });
+  }
+
+  function renderStudioView(): void {
+    if (!studioDraft) {
+      activeView = "home";
+      renderHomeView();
+      return;
+    }
+
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    manageMembersBtn?.classList.add("hidden");
+    manageMembersBtn?.classList.remove("inline-flex");
+
+    centerHeaderEl!.innerHTML = `
+      <span class="font-mono-code text-[#64748b]">New Project</span>
+      <span class="text-[#cbd5e1]">/</span>
+      <span class="truncate font-semibold text-[#111827]">Review AI Gameplan (${escapeHtml(studioDraft.fileName)})</span>
+    `;
+    if (centerHeaderExtraEl) {
+      centerHeaderExtraEl.innerHTML = `
+        <button type="button" data-action="nav-home" class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f7f8fa]">
+          ← Re-upload
+        </button>
+        <button type="button" data-action="launch-studio-project" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+          Launch Project &amp; Copy Invite Link →
+        </button>
+      `;
+    }
+
+    const bars = computeWorkloadPercentages(studioDraft.parsed.memberLoads);
+    const courseOptionsHtml = courses
+      .map(
+        (c) =>
+          `<option value="${escapeHtml(c.id)}" ${c.id === studioDraft!.courseId ? "selected" : ""}>${escapeHtml(c.code)} · ${escapeHtml(c.title)}</option>`
+      )
+      .join("");
+
+    const memberChipsHtml = studioDraft.teamMembers
+      .map((m, idx) => {
+        const isYou = currentUser && isSamePerson(m, currentUser.name);
+        return `
+          <span class="inline-flex items-center gap-1.5 rounded-full border ${
+            isYou ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#111827]"
+          } px-2.5 py-1 text-[11px] font-semibold">
+            <span>${escapeHtml(getInitials(m))} · ${escapeHtml(m)}${isYou ? " (You)" : ""}</span>
+            ${
+              studioDraft!.teamMembers.length > 1
+                ? `<button type="button" data-action="studio-remove-member" data-index="${idx}" class="text-[#64748b] hover:text-[#be123c]" aria-label="Remove member">✕</button>`
+                : ""
+            }
+          </span>
+        `;
+      })
+      .join("");
+
+    const barsHtml = bars
+      .map(
+        (b) => `
+        <div class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] p-3 text-xs">
+          <div class="flex items-center justify-between font-semibold text-[#111827]">
+            <span>${escapeHtml(b.name)}</span>
+            <span class="font-mono-code text-[11px] text-[#3b49df]">${b.hours}h (${b.pct}%)</span>
+          </div>
+          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#e5e7eb]">
+            <div class="h-full bg-[#3b49df]" style="width:${b.pct}%"></div>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+
+    const tasksHtml = studioDraft.parsed.tasks
+      .map((t, idx) => {
+        const ownerOpts = studioDraft!.teamMembers
+          .map(
+            (m) =>
+              `<option value="${escapeHtml(m)}" ${m === t.assignee ? "selected" : ""}>${escapeHtml(m)}</option>`
+          )
+          .join("");
+        return `
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-2.5 text-xs">
+            <span class="min-w-0 flex-1 truncate font-medium text-[#111827]">${escapeHtml(t.title)}</span>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <select data-action="studio-reassign-task" data-index="${idx}" class="rounded-md border border-[#c7cefa] bg-[#eef0ff] px-2 py-0.5 text-[11px] font-semibold text-[#3b49df] focus:outline-none">
+                ${ownerOpts}
+              </select>
+              <span class="font-mono-code rounded border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] text-[#4b5563]">${t.estimatedHours}h</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const rubricHtml = studioDraft.rubricItems
+      .map(
+        (r, idx) => `
+        <div class="flex items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-3 py-2 text-xs">
+          <span class="text-[#111827]">${escapeHtml(r.text)}</span>
+          <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="shrink-0 text-[#64748b] hover:text-[#be123c]">✕</button>
+        </div>
+      `
+      )
+      .join("");
+
+    centerBodyEl!.innerHTML = `
+      <div class="mx-auto max-w-5xl space-y-5 p-6">
+        <!-- Metadata Strip -->
+        <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <input
+              id="studio-title-input"
+              type="text"
+              value="${escapeHtml(studioDraft.title)}"
+              class="min-w-[260px] flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold text-[#111827] hover:border-[#e5e7eb] hover:bg-white focus:border-[#3b49df] focus:bg-white focus:outline-none"
+            />
+            <span class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">
+              ${studioDraft.parsed.mode === "ai" ? "Extracted by AI" : "Smart Split"}
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
+              <span class="text-[#64748b]">Course</span>
+              <select id="studio-course-select" class="bg-transparent font-semibold text-[#111827] focus:outline-none">${courseOptionsHtml}</select>
+            </label>
+            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
+              <span class="text-[#64748b]">Due</span>
+              <input id="studio-due-input" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(studioDraft.dueAt))}" class="bg-transparent font-medium text-[#111827] focus:outline-none" />
+            </label>
+            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
+              <span class="text-[#64748b]">Weight</span>
+              <input id="studio-weight-input" type="number" min="0" max="100" value="${studioDraft.weightPct}" class="font-mono-code w-12 bg-transparent font-semibold text-[#111827] focus:outline-none" />
+              <span class="text-[#64748b]">%</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Group Members & Live Split -->
+        <section class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold text-[#111827]">Group Members:</span>
+              ${memberChipsHtml}
+              <form id="studio-add-member-form" class="inline-flex items-center gap-1">
+                <input name="memberName" placeholder="Add teammate…" class="w-28 rounded-lg border border-[#e5e7eb] px-2 py-1 text-xs focus:border-[#3b49df] focus:outline-none" />
+                <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">+ Add</button>
+              </form>
+            </div>
+            <button type="button" data-action="studio-rebalance" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">
+              ↻ Auto-Rebalance
+            </button>
+          </div>
+          <div class="grid gap-2.5 sm:grid-cols-3">${barsHtml}</div>
+        </section>
+
+        <!-- 2-Column Tasks & Persisted Rubric -->
+        <div class="grid gap-5 lg:grid-cols-[1fr_360px]">
+          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
+            <h2 class="text-sm font-semibold text-[#111827]">Proposed Sprint Tasks (${studioDraft.parsed.tasks.length})</h2>
+            <div class="space-y-2">${tasksHtml}</div>
+          </section>
+
+          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
+            <div>
+              <h2 class="text-sm font-semibold text-[#111827]">Persisted Rubric Deliverables (${studioDraft.rubricItems.length})</h2>
+              <p class="mt-0.5 text-[11px] text-[#64748b]">Saved directly to your project workspace.</p>
+            </div>
+            <div class="space-y-2">${rubricHtml}</div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("studio-title-input")?.addEventListener("input", (e) => {
+      if (studioDraft) studioDraft.title = (e.target as HTMLInputElement).value;
+    });
+    document.getElementById("studio-course-select")?.addEventListener("change", (e) => {
+      if (studioDraft) studioDraft.courseId = (e.target as HTMLSelectElement).value;
+    });
+    document.getElementById("studio-due-input")?.addEventListener("change", (e) => {
+      if (studioDraft) {
+        const val = (e.target as HTMLInputElement).value.trim();
+        studioDraft.dueAt = val ? new Date(val).toISOString() : null;
+      }
+    });
+    document.getElementById("studio-weight-input")?.addEventListener("input", (e) => {
+      if (studioDraft) studioDraft.weightPct = Number((e.target as HTMLInputElement).value || 0);
+    });
+
+    document.getElementById("studio-add-member-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!studioDraft) return;
+      const fd = new FormData(e.currentTarget as HTMLFormElement);
+      const name = String(fd.get("memberName") ?? "").trim();
+      if (!name || studioDraft.teamMembers.includes(name)) return;
+      studioDraft.teamMembers = [...studioDraft.teamMembers, name];
+      await rebalanceStudioDraft();
+    });
+  }
+
+  async function rebalanceStudioDraft(): Promise<void> {
+    if (!studioDraft) return;
+    try {
+      const res = await rebalanceWorkload({
+        tasks: studioDraft.parsed.tasks,
+        teamMembers: studioDraft.teamMembers,
+      });
+      studioDraft.parsed = {
+        ...studioDraft.parsed,
+        tasks: res.tasks,
+        memberLoads: res.memberLoads,
+      };
+      renderStudioView();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Re-balance failed", "error");
+    }
+  }
+
+  function renderProjectWorkspace(): void {
+    const selected = findSelectedContext();
+    if (!selected) {
+      activeView = "home";
+      renderHomeView();
+      return;
+    }
+
+    const { course, assignment } = selected;
     const manageMembersBtn = document.getElementById("manage-members-btn");
     if (manageMembersBtn) {
-      manageMembersBtn.classList.add("hidden");
-      manageMembersBtn.classList.remove("inline-flex");
+      const count = course.members?.length ?? 1;
+      manageMembersBtn.textContent = `Invite Team · ${count}`;
+      manageMembersBtn.classList.remove("hidden");
+      manageMembersBtn.classList.add("inline-flex");
     }
+
+    const gcalUrl = buildGoogleCalendarUrl(assignment, course.code);
+    const exportUrl = getIcsExportUrl(assignment.id);
+
+    centerHeaderEl!.innerHTML = `
+      <span class="font-mono-code font-medium text-[#64748b]">${escapeHtml(course.code)}</span>
+      <span class="text-[#cbd5e1]">/</span>
+      <span class="truncate font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
+    `;
+    if (centerHeaderExtraEl) {
+      centerHeaderExtraEl.innerHTML = `
+        ${
+          gcalUrl
+            ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]">GCal ↗</a>`
+            : ""
+        }
+        <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]">Export .ics</a>
+      `;
+    }
+
+    const sprintTasks = assignment.sprintTasks ?? [];
+    const completedCount = sprintTasks.filter((t) => t.completed).length;
+    const totalHours = sprintTasks.reduce((sum, t) => sum + (t.estimatedHours || 0), 0);
+
+    // Compute live Team Fairness directly from sprintTasks
+    const memberStats = new Map<string, { hours: number; total: number; done: number }>();
+    for (const m of course.members ?? []) {
+      memberStats.set(m.name, { hours: 0, total: 0, done: 0 });
+    }
+    for (const t of sprintTasks) {
+      const owner = t.assignee || "Unassigned";
+      const cur = memberStats.get(owner) ?? { hours: 0, total: 0, done: 0 };
+      cur.hours = Math.round((cur.hours + t.estimatedHours) * 10) / 10;
+      cur.total += 1;
+      if (t.completed) cur.done += 1;
+      memberStats.set(owner, cur);
+    }
+
+    const fairnessCardsHtml = Array.from(memberStats.entries())
+      .map(([name, st]) => {
+        const donePct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
+        const allDone = st.total > 0 && st.done === st.total;
+        return `
+          <div class="rounded-lg border border-[#e5e7eb] bg-white p-2.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate font-semibold text-[#111827]">${escapeHtml(getInitials(name))} · ${escapeHtml(name)}</span>
+              <span class="font-mono-code shrink-0 text-[10px] ${allDone ? "font-semibold text-[#0f766e]" : "text-[#3b49df]"}">${st.hours}h · ${st.done}/${st.total}${allDone ? " ✓" : ""}</span>
+            </div>
+            <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
+              <div class="h-full ${allDone ? "bg-[#0f766e]" : "bg-[#3b49df]"}" style="width:${st.total === 0 ? 0 : Math.max(8, donePct)}%"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const assigneeChoices = Array.from(
+      new Set([
+        ...(course.members?.map((m) => m.name) ?? []),
+        ...sprintTasks.map((t) => t.assignee).filter(Boolean),
+        ...(currentUser ? [currentUser.name] : []),
+      ])
+    );
+
+    const myTasks = currentUser
+      ? sprintTasks.filter((t) => isSamePerson(t.assignee, currentUser!.name))
+      : [];
+    const remainingTasks = sprintTasks.filter((t) => !t.completed);
+    const filteredTasks =
+      activeTaskFilter === "mine"
+        ? myTasks
+        : activeTaskFilter === "remaining"
+          ? remainingTasks
+          : sprintTasks;
+
+    const tasksListHtml =
+      filteredTasks.length === 0
+        ? `<div class="rounded-lg border border-dashed border-[#e5e7eb] bg-[#f7f8fa] px-4 py-6 text-center text-xs text-[#64748b]">No tasks in this view. Add a task below or re-parse your brief PDF.</div>`
+        : filteredTasks
+            .map((t) => {
+              const ownerOpts = Array.from(new Set([...assigneeChoices, t.assignee]))
+                .map(
+                  (name) =>
+                    `<option value="${escapeHtml(name)}" ${name === t.assignee ? "selected" : ""}>${escapeHtml(name)}</option>`
+                )
+                .join("");
+              return `
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-3 py-2.5 text-xs hover:border-[#d1d5db]">
+                  <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      data-action="toggle-sprint-task"
+                      data-task-id="${escapeHtml(t.id)}"
+                      ${t.completed ? "checked" : ""}
+                      class="h-4 w-4 rounded border-[#d1d5db] text-[#3b49df] accent-[#3b49df]"
+                    />
+                    <span class="truncate font-medium ${t.completed ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(t.title)}</span>
+                  </label>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <select
+                      data-action="reassign-task"
+                      data-task-id="${escapeHtml(t.id)}"
+                      aria-label="Task assignee"
+                      class="rounded-md border border-[#c7cefa] bg-[#eef0ff] px-2 py-0.5 text-[11px] font-semibold text-[#3b49df] focus:outline-none"
+                    >
+                      ${ownerOpts}
+                    </select>
+                    <span class="font-mono-code rounded border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] text-[#4b5563]">${t.estimatedHours}h</span>
+                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c]">${ICON_TRASH}</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+    const rubricItems: RubricItemNode[] = Array.isArray(assignment.rubricItems)
+      ? assignment.rubricItems
+      : [];
+    const rubricCheckedCount = rubricItems.filter((r) => r.checked).length;
+    const rubricHtml =
+      rubricItems.length === 0
+        ? `<p class="text-xs text-[#64748b]">No rubric deliverables yet. Add one below or re-parse a brief PDF.</p>`
+        : rubricItems
+            .map(
+              (r) => `
+              <div class="flex items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
+                <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                  <input type="checkbox" data-action="toggle-rubric-item" data-rubric-id="${escapeHtml(r.id)}" ${r.checked ? "checked" : ""} class="mt-0.5 h-3.5 w-3.5 rounded border-[#d1d5db] accent-[#0f766e]" />
+                  <span class="${r.checked ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(r.text)}</span>
+                </label>
+                <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="shrink-0 text-[#64748b] hover:text-[#be123c]" aria-label="Delete deliverable">✕</button>
+              </div>
+            `
+            )
+            .join("");
+
+    const quickLinks: QuickLinkNode[] = Array.isArray(assignment.quickLinks)
+      ? assignment.quickLinks
+      : [];
+    const quickLinksHtml =
+      quickLinks.length === 0
+        ? `<p class="text-xs text-[#64748b]">Pin your GitHub repo, Google Doc, or Slides here.</p>`
+        : quickLinks
+            .map((lnk) => {
+              let host = lnk.url;
+              try {
+                host = new URL(lnk.url).hostname.replace(/^www\./, "");
+              } catch {
+                // keep raw url
+              }
+              return `
+                <div class="flex items-center justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
+                  <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#111827] hover:text-[#3b49df]">
+                    ${escapeHtml(lnk.label)}
+                  </a>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <span class="font-mono-code text-[10px] text-[#3b49df]">${escapeHtml(host)} ↗</span>
+                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="text-[#64748b] hover:text-[#be123c]" aria-label="Remove link">✕</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+    const relDue = formatRelativeDue(assignment.dueAt);
+    const statusLabel =
+      assignment.status === "DONE"
+        ? "Done"
+        : assignment.status === "IN_PROGRESS"
+          ? "In Progress"
+          : "To Do";
+    const statusChipClass =
+      assignment.status === "DONE"
+        ? "bg-[#ecfdf5] text-[#0f766e] border-[#a7f3d0]"
+        : assignment.status === "IN_PROGRESS"
+          ? "bg-[#eef0ff] text-[#3b49df] border-[#c7cefa]"
+          : "bg-[#f1f3f7] text-[#4b5563] border-[#e5e7eb]";
+
+    const addAssigneeOptions = assigneeChoices
+      .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
+      .join("");
+
+    centerBodyEl!.innerHTML = `
+      <!-- Project Header + Always-On Team Fairness Bar -->
+      <section class="border-b border-[#e5e7eb] px-6 py-5">
+        <div class="mx-auto max-w-6xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-xl font-bold text-[#111827] sm:text-2xl">${escapeHtml(assignment.title)}</h1>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-full bg-[#fef3c7] px-2.5 py-1 text-[11px] font-semibold text-[#b45309] hover:opacity-90">
+                ${assignment.dueAt ? `Due ${escapeHtml(formatShortDue(assignment.dueAt))}${relDue ? ` (${escapeHtml(relDue)})` : ""}` : "Set due date"} ▾
+              </button>
+              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="font-mono-code rounded-full bg-[#f1f3f7] px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:bg-[#e5e7eb]">
+                Weight: ${assignment.weightPct}% ▾
+              </button>
+              <button type="button" data-action="cycle-assignment-status" class="rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusChipClass}">
+                Status: ${statusLabel} ▾
+              </button>
+            </div>
+          </div>
+
+          <!-- Always-On Live Team Fairness Bar -->
+          <div class="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-3.5 lg:flex-row lg:items-center">
+            <div class="shrink-0 lg:w-48">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-bold tracking-wider text-[#64748b]">TEAM FAIRNESS</span>
+                <span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Live</span>
+              </div>
+              <div class="tabular-nums mt-0.5 text-xs font-semibold text-[#111827]">
+                ${completedCount} / ${sprintTasks.length} tasks done · ${Math.round(totalHours * 10) / 10}h total
+              </div>
+            </div>
+            <div class="grid flex-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              ${fairnessCardsHtml}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2-Column Project Execution Body -->
+      <section class="mx-auto grid max-w-6xl gap-5 p-6 xl:grid-cols-[1fr_340px]">
+        <!-- Left: Tasks Checklist -->
+        <div class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-action="filter-tasks" data-filter="all" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "all" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
+                All Tasks (${sprintTasks.length})
+              </button>
+              <button type="button" data-action="filter-tasks" data-filter="mine" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "mine" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
+                My Tasks (${myTasks.length})
+              </button>
+              <button type="button" data-action="filter-tasks" data-filter="remaining" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "remaining" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
+                Remaining (${remainingTasks.length})
+              </button>
+            </div>
+            <button type="button" data-action="rebalance-workspace-tasks" class="rounded-lg border border-[#c7cefa] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
+              ↻ Re-balance Workload
+            </button>
+          </div>
+
+          <div class="space-y-2">${tasksListHtml}</div>
+
+          <form id="inline-task-form" class="flex flex-wrap gap-2 pt-2">
+            <input name="title" required maxlength="160" placeholder="Add a sprint task…" class="min-w-[180px] flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
+            <select name="assignee" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-2 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none">
+              ${addAssigneeOptions}
+            </select>
+            <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 rounded-lg border border-[#e5e7eb] bg-white px-2 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+            <button type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+              + Add
+            </button>
+          </form>
+        </div>
+
+        <!-- Right: Persisted Rubric Deliverables + Team Quick Links -->
+        <div class="space-y-4">
+          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-[#111827]">Rubric &amp; Deliverables</h2>
+              <span class="tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">${rubricCheckedCount} / ${rubricItems.length}</span>
+            </div>
+            <div class="space-y-1.5">${rubricHtml}</div>
+            <form id="inline-rubric-form" class="flex gap-1.5">
+              <input name="text" required maxlength="240" placeholder="Add deliverable criterion…" class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
+              <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">+ Add</button>
+            </form>
+            <label class="block cursor-pointer rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-center text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]">
+              <span>Re-upload / Parse Brief PDF</span>
+              <input id="workspace-reparse-file" type="file" accept=".pdf,image/*" class="hidden" />
+            </label>
+          </section>
+
+          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
+            <h2 class="text-sm font-semibold text-[#111827]">Team Quick Links</h2>
+            <div class="space-y-1.5">${quickLinksHtml}</div>
+            <form id="inline-link-form" class="space-y-1.5 pt-1">
+              <input name="label" required maxlength="80" placeholder="Label (e.g. GitHub Repo)" class="w-full rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
+              <div class="flex gap-1.5">
+                <input name="url" type="url" required placeholder="https://..." class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
+                <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">Pin</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </section>
+    `;
+
+    // Wire task form
+    const inlineTaskForm = document.getElementById("inline-task-form") as HTMLFormElement | null;
+    inlineTaskForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(inlineTaskForm);
+      const title = String(fd.get("title") ?? "").trim();
+      const assignee = String(fd.get("assignee") ?? "").trim() || "Unassigned";
+      const estimatedHours = Number(fd.get("estimatedHours") ?? 2);
+      if (!title) return;
+      const submitBtn = inlineTaskForm.querySelector<HTMLButtonElement>("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Adding…");
+
+      try {
+        const created = await createSprintTasks(assignment.id, [
+          { title, assignee, estimatedHours, priority: "MEDIUM" },
+        ]);
+        assignment.sprintTasks = [...(assignment.sprintTasks ?? []), ...created];
+        saveCachedCourses(window.localStorage, courses);
+        realtime.notifyTasksUpdated();
+        showToast("Sprint task added");
+        renderProjectWorkspace();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to add task", "error");
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+    });
+
+    // Wire rubric form
+    const rubricForm = document.getElementById("inline-rubric-form") as HTMLFormElement | null;
+    rubricForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(rubricForm);
+      const text = String(fd.get("text") ?? "").trim();
+      if (!text) return;
+      const nextItems: RubricItemNode[] = [
+        ...(assignment.rubricItems ?? []),
+        { id: `r-${Date.now().toString(36)}`, text, checked: false },
+      ];
+      assignment.rubricItems = nextItems;
+      saveCachedCourses(window.localStorage, courses);
+      renderProjectWorkspace();
+      try {
+        await updateAssignment(assignment.id, { rubricItems: nextItems });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to save deliverable", "error");
+      }
+    });
+
+    // Wire quick link form
+    const linkForm = document.getElementById("inline-link-form") as HTMLFormElement | null;
+    linkForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(linkForm);
+      const label = String(fd.get("label") ?? "").trim();
+      const url = String(fd.get("url") ?? "").trim();
+      if (!label || !url) return;
+      const nextLinks: QuickLinkNode[] = [
+        ...(assignment.quickLinks ?? []),
+        { id: `l-${Date.now().toString(36)}`, label, url },
+      ];
+      assignment.quickLinks = nextLinks;
+      saveCachedCourses(window.localStorage, courses);
+      renderProjectWorkspace();
+      try {
+        await updateAssignment(assignment.id, { quickLinks: nextLinks });
+        showToast("Link pinned");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to pin link", "error");
+      }
+    });
+
+    // Wire workspace re-parse file input
+    const reparseInput = document.getElementById("workspace-reparse-file") as HTMLInputElement | null;
+    reparseInput?.addEventListener("change", async () => {
+      const file = reparseInput.files?.[0];
+      if (!file) return;
+      showToast("Parsing brief PDF…");
+      try {
+        const { fileBase64, mimeType, fileName } = await readFileAsBase64(file);
+        const parsed = await parseAssignmentBrief(
+          { fileBase64, mimeType, fileName, teamMembers: assigneeChoices },
+          buildByokRequestHeaders(byokConfig)
+        );
+        const nextRubric: RubricItemNode[] = [
+          ...(assignment.rubricItems ?? []),
+          ...parsed.requirements.map((req, idx) => ({
+            id: `r-${Date.now().toString(36)}-${idx}`,
+            text: req,
+            checked: false,
+          })),
+        ];
+        await updateAssignment(assignment.id, { rubricItems: nextRubric });
+        if (parsed.tasks.length > 0) {
+          await createSprintTasks(
+            assignment.id,
+            parsed.tasks.map((t) => ({
+              title: t.title,
+              assignee: t.assignee,
+              estimatedHours: t.estimatedHours,
+              priority: t.priority,
+            }))
+          );
+        }
+        await refreshCourses();
+        showToast(`Added ${parsed.tasks.length} task(s) & ${parsed.requirements.length} deliverable(s)`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to parse brief", "error");
+      }
+    });
+  }
+
+  function renderScheduleView(): void {
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    manageMembersBtn?.classList.add("hidden");
+    manageMembersBtn?.classList.remove("inline-flex");
+
+    centerHeaderEl!.innerHTML = `
+      <span class="text-sm font-semibold text-[#111827]">Schedule &amp; Conflict Radar</span>
+    `;
+    if (centerHeaderExtraEl) {
+      centerHeaderExtraEl.innerHTML = `
+        <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+          Export Full Semester (.ics)
+        </a>
+      `;
+    }
+
+    const conflictSummary = detectAssignmentConflicts(courses);
+    const upcoming = courses
+      .flatMap((course) =>
+        course.topics.flatMap((t) =>
+          t.assignments
+            .filter((a) => a.dueAt)
+            .map((a) => ({ course, assignment: a }))
+        )
+      )
+      .sort((a, b) => new Date(a.assignment.dueAt!).getTime() - new Date(b.assignment.dueAt!).getTime());
+
+    const conflictBanner =
+      conflictSummary.conflicts.length > 0
+        ? `
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#be123c] bg-[#fff1f2] p-4">
+            <div>
+              <h2 class="text-sm font-semibold text-[#be123c]">${conflictSummary.conflicts.length} Deadline Collision${conflictSummary.conflicts.length === 1 ? "" : "s"} Detected</h2>
+              <p class="mt-0.5 text-xs text-[#4b5563]">Multiple assignments fall within 2 hours of each other. Consider shifting one due date.</p>
+            </div>
+            <span class="rounded-full border border-[#be123c] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#be123c]">Action Recommended</span>
+          </div>
+        `
+        : `
+          <div class="rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] p-4 text-xs font-semibold text-[#0f766e]">
+            All scheduled deadlines are conflict-free.
+          </div>
+        `;
+
+    const cardsHtml =
+      upcoming.length === 0
+        ? `<div class="rounded-xl border border-dashed border-[#e5e7eb] bg-[#f7f8fa] p-8 text-center text-xs text-[#64748b]">No scheduled deadlines yet. Add a due date to any project to track collisions here.</div>`
+        : upcoming
+            .map(({ course, assignment }) => {
+              const hasConflict = conflictSummary.conflictingIds.has(assignment.id);
+              const gcalUrl = buildGoogleCalendarUrl(assignment, course.code);
+              const tasks = assignment.sprintTasks ?? [];
+              const done = tasks.filter((t) => t.completed).length;
+              const rel = formatRelativeDue(assignment.dueAt);
+
+              return `
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border ${hasConflict ? "border-[#be123c]" : "border-[#e5e7eb]"} bg-white p-4">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono-code rounded bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-semibold text-[#4b5563]">${escapeHtml(course.code)}</span>
+                      <span class="text-sm font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
+                      ${hasConflict ? `<span class="rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Overlap Conflict</span>` : ""}
+                    </div>
+                    <p class="text-xs text-[#4b5563]">
+                      ${escapeHtml(formatFullDue(assignment.dueAt))}${rel ? ` (${escapeHtml(rel)})` : ""} · ${done} / ${tasks.length} tasks · Weight ${assignment.weightPct}%
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" data-action="select-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-[11px] font-semibold text-[#111827] hover:bg-white">
+                      Open Project
+                    </button>
+                    ${
+                      gcalUrl
+                        ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">GCal ↗</a>`
+                        : ""
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+    centerBodyEl!.innerHTML = `
+      <div class="mx-auto max-w-4xl space-y-5 p-6 sm:p-8">
+        ${conflictBanner}
+        <div class="space-y-2.5">
+          <div class="text-[11px] font-bold tracking-wider text-[#64748b]">UPCOMING DEADLINES (${upcoming.length})</div>
+          ${cardsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSettingsPage(): void {
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    manageMembersBtn?.classList.add("hidden");
+    manageMembersBtn?.classList.remove("inline-flex");
+    if (centerHeaderExtraEl) centerHeaderExtraEl.innerHTML = "";
 
     centerHeaderEl!.innerHTML = `
       <span class="font-mono-code font-medium text-[#64748b]">SYNQRONIZE</span>
@@ -620,14 +1646,13 @@ export function initWorkspace(): void {
           </div>
           <button
             type="button"
-            data-action="close-settings"
+            data-action="nav-home"
             class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] hover:text-[#111827]"
           >
-            ← Back to Workspace
+            ← Back to Home
           </button>
         </div>
 
-        <!-- Profile & Account -->
         <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
           <div class="flex min-w-0 items-center gap-3.5">
             <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#c7cefa] bg-[#eef0ff] text-sm font-bold text-[#3b49df]">
@@ -650,7 +1675,6 @@ export function initWorkspace(): void {
           </button>
         </section>
 
-        <!-- Bring Your Own Key (BYOK) AI -->
         <form id="settings-byok-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm font-semibold text-[#111827]">Bring Your Own Key (BYOK) AI</h2>
@@ -713,7 +1737,6 @@ export function initWorkspace(): void {
           </div>
         </form>
 
-        <!-- Installable Desktop App & Offline Cache -->
         <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
           <div>
             <h2 class="text-sm font-semibold text-[#111827]">Installable Desktop App &amp; Offline Cache</h2>
@@ -782,11 +1805,7 @@ export function initWorkspace(): void {
       setButtonBusy(submitBtn, true, "Saving…");
 
       try {
-        await saveServerByokKey(byokConfig.userId, {
-          provider,
-          apiKey,
-          model,
-        });
+        await saveServerByokKey(byokConfig.userId, { provider, apiKey, model });
         const serverKeys = await listByokKeys(byokConfig.userId);
         serverByokKeys = serverKeys.keys;
         byokConfig = {
@@ -820,592 +1839,43 @@ export function initWorkspace(): void {
     });
   }
 
-  function renderCenterWorkspace(): void {
-    renderSettingsGearState();
-    if (activeView === "settings") {
-      renderSettingsPage();
-      return;
-    }
+  function renderMainCanvas(): void {
+    renderNavHighlights();
+    renderPresence();
+
     if (isInitialLoading && courses.length === 0) {
-      centerHeaderEl!.innerHTML = `
-        <div class="skeleton-bar h-4 w-48"></div>
-      `;
+      centerHeaderEl!.innerHTML = `<div class="skeleton-bar h-4 w-48"></div>`;
       centerBodyEl!.innerHTML = `
         <div class="mx-auto max-w-4xl space-y-5 p-6" aria-busy="true">
-          <div class="space-y-3 border-b border-[#e2e8f0] pb-5">
-            <div class="skeleton-bar h-7 w-2/3"></div>
-            <div class="flex gap-2">
-              <div class="skeleton-bar h-5 w-36"></div>
-              <div class="skeleton-bar h-5 w-20"></div>
-              <div class="skeleton-bar h-5 w-24"></div>
-            </div>
-          </div>
-          <div class="skeleton-bar h-64 w-full"></div>
-        </div>
-      `;
-      return;
-    }
-
-    const selected = findSelectedContext();
-    const manageMembersBtn = document.getElementById("manage-members-btn");
-    const activeCourse = selected?.course ?? courses[0] ?? null;
-    if (manageMembersBtn) {
-      if (activeCourse) {
-        const count = activeCourse.members?.length ?? 1;
-        manageMembersBtn.textContent = `Team · ${count}`;
-        manageMembersBtn.classList.remove("hidden");
-        manageMembersBtn.classList.add("inline-flex");
-      } else {
-        manageMembersBtn.classList.add("hidden");
-        manageMembersBtn.classList.remove("inline-flex");
-      }
-    }
-
-    if (!selected) {
-      centerHeaderEl!.innerHTML = `
-        <span class="font-mono-code font-medium text-[#64748b]">SYNQRONIZE</span>
-        <span class="text-[#cbd5e1]">/</span>
-        <span class="font-semibold text-[#111827]">Workspace Overview</span>
-      `;
-      centerBodyEl!.innerHTML = `
-        <div class="mx-auto mt-10 max-w-xl rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-8 sm:p-10">
-          <div class="inline-flex items-center gap-1.5 rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#3b49df]">
-            ${ICON_SPARKLES}
-            <span>GETTING STARTED</span>
-          </div>
-          <h1 class="mt-3 text-xl font-bold text-[#111827]">Welcome${currentUser ? `, ${escapeHtml(currentUser.name)}` : ""}</h1>
-          <p class="mt-1.5 text-xs leading-relaxed text-[#4b5563]">
-            Create your first course or load a sample Distributed Systems workspace to start collaborating with your team.
-          </p>
-          <div class="mt-5 grid gap-2.5 sm:grid-cols-3">
-            <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
-              <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">01</div>
-              <div class="mt-1 font-semibold text-[#111827]">Add Course</div>
-              <div class="mt-0.5 text-[11px] text-[#64748b]">Organize assignments &amp; rubrics.</div>
-            </div>
-            <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
-              <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">02</div>
-              <div class="mt-1 font-semibold text-[#111827]">Parse Brief</div>
-              <div class="mt-0.5 text-[11px] text-[#64748b]">Split tasks fairly with AI.</div>
-            </div>
-            <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
-              <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">03</div>
-              <div class="mt-1 font-semibold text-[#111827]">Sync Schedule</div>
-              <div class="mt-0.5 text-[11px] text-[#64748b]">Avoid deadline clashes.</div>
-            </div>
-          </div>
-          <div class="mt-6 flex flex-wrap gap-2.5">
-            <button type="button" data-action="seed-sample" class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
-              ${ICON_SPARKLES}
-              <span>Load Sample Course</span>
-            </button>
-            <button type="button" data-action="new-course" class="rounded-lg border border-[#e5e7eb] bg-white px-4 py-2 text-xs font-semibold text-[#111827] hover:border-[#d1d5db] hover:bg-[#f7f8fa]">
-              + Add Course
-            </button>
+          <div class="skeleton-bar h-40 w-full"></div>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div class="skeleton-bar h-28 w-full"></div>
+            <div class="skeleton-bar h-28 w-full"></div>
+            <div class="skeleton-bar h-28 w-full"></div>
           </div>
         </div>
       `;
       return;
     }
 
-    if (selected.course.members && selected.course.members.length > 0) {
-      teamMembersRaw = selected.course.members.map((m) => m.name).join(", ");
-    } else if (currentUser) {
-      teamMembersRaw = currentUser.name;
-    }
-
-    const { course, assignment } = selected;
-    centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code font-medium text-[#64748b]">${escapeHtml(course.code)}</span>
-      <span class="text-[#cbd5e1]">/</span>
-      <span class="truncate font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
-    `;
-
-    const statusBadgeClass =
-      assignment.status === "DONE"
-        ? "bg-[#ecfdf5] text-[#0f766e]"
-        : assignment.status === "IN_PROGRESS"
-          ? "bg-[#eef0ff] text-[#3b49df]"
-          : "bg-[#f1f3f7] text-[#4b5563]";
-
-    const tabs: Array<{ id: WorkspaceTab; label: string }> = [
-      { id: "rubric", label: "Tasks & Rubric" },
-      { id: "brief", label: "Brief & Specs" },
-    ];
-
-    const sprintTasks = assignment.sprintTasks ?? [];
-    const completedCount = sprintTasks.filter((t) => t.completed).length;
-    const progressPct =
-      sprintTasks.length > 0 ? Math.round((completedCount / sprintTasks.length) * 100) : 0;
-
-    const tabsHtml = tabs
-      .map((tab) => {
-        const active = tab.id === state.activeTab;
-        return `
-          <button
-            type="button"
-            data-action="switch-tab"
-            data-tab="${tab.id}"
-            class="${
-              active
-                ? "border-b-2 border-[#3b49df] pb-2.5 font-semibold text-[#3b49df]"
-                : "pb-2.5 font-medium text-[#4b5563] hover:text-[#111827]"
-            }"
-          >${tab.label}</button>
-        `;
-      })
-      .join("");
-
-    let tabPanelHtml = "";
-    if (state.activeTab === "rubric") {
-      const tasksListHtml =
-        sprintTasks.length === 0
-          ? `<div class="rounded-lg border border-dashed border-[#e5e7eb] bg-[#f7f8fa] px-4 py-4 text-center text-xs text-[#64748b]">No sprint tasks yet. Add a task below or parse a brief in <strong>Brief &amp; Specs</strong>.</div>`
-          : sprintTasks
-              .map(
-                (t) => `
-              <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-3 py-2.5 text-xs hover:border-[#d1d5db]">
-                <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    data-action="toggle-sprint-task"
-                    data-task-id="${escapeHtml(t.id)}"
-                    ${t.completed ? "checked" : ""}
-                    class="h-4 w-4 rounded border-[#d1d5db] text-[#3b49df] accent-[#3b49df]"
-                  />
-                  <span class="truncate font-medium ${
-                    t.completed ? "text-[#64748b] line-through" : "text-[#111827]"
-                  }">${escapeHtml(t.title)}</span>
-                </label>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <span class="rounded bg-[#eef0ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">${escapeHtml(t.assignee)}</span>
-                  <span class="font-mono-code rounded border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] text-[#4b5563]">${t.estimatedHours}h</span>
-                  <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c]">${ICON_TRASH}</button>
-                </div>
-              </div>
-            `
-              )
-              .join("");
-
-      tabPanelHtml = `
-        <div class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <h2 class="text-sm font-semibold text-[#111827]">Synced Group To-Do List</h2>
-              <span class="rounded-full bg-[#eef0ff] px-2 py-0.5 text-[10px] font-semibold text-[#3b49df]">Live Synced</span>
-            </div>
-            <span class="tabular-nums rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0f766e]">${completedCount} / ${sprintTasks.length} complete (${progressPct}%)</span>
-          </div>
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
-            <div class="h-full bg-[#3b49df] transition-all duration-300" style="width:${progressPct}%"></div>
-          </div>
-          <div class="space-y-1.5">${tasksListHtml}</div>
-          <form id="inline-task-form" class="flex flex-wrap gap-2 pt-1">
-            <input name="title" required maxlength="160" placeholder="Add sprint task…" class="min-w-[180px] flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
-            <input name="assignee" maxlength="64" placeholder="Assignee (e.g. Syahmi)" class="w-36 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
-            <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 rounded-lg border border-[#e5e7eb] bg-white px-2 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3.5 py-2 text-xs font-semibold text-[#3b49df] hover:bg-white">
-              + Add task
-            </button>
-          </form>
-        </div>
-
-        <form id="inline-assignment-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-[#111827]">Assignment Details &amp; Rubric Notes</h2>
-            <div class="flex items-center gap-2">
-              <button type="button" data-action="delete-assignment" data-id="${escapeHtml(assignment.id)}" data-label="${escapeHtml(assignment.title)}" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-2.5 py-1 text-[11px] font-medium text-[#be123c] hover:bg-white">Delete</button>
-              <button type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
-                Save Changes
-              </button>
-            </div>
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label class="block text-xs sm:col-span-2 lg:col-span-1">
-              <span class="font-medium text-[#4b5563]">Title</span>
-              <input name="title" type="text" required maxlength="160" value="${escapeHtml(assignment.title)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Status</span>
-              <select name="status" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
-                <option value="TODO" ${assignment.status === "TODO" ? "selected" : ""}>TODO</option>
-                <option value="IN_PROGRESS" ${assignment.status === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
-                <option value="DONE" ${assignment.status === "DONE" ? "selected" : ""}>DONE</option>
-              </select>
-            </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Weight (%)</span>
-              <input name="weightPct" type="number" min="0" max="100" value="${assignment.weightPct}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Due Date</span>
-              <input name="dueAt" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(assignment.dueAt))}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            </label>
-          </div>
-
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Description / Rubric Notes</span>
-            <textarea name="description" rows="3" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" placeholder="Add grading rubric criteria, team deliverables, or sprint notes…">${escapeHtml(assignment.description ?? "")}</textarea>
-          </label>
-        </form>
-      `;
+    if (activeView === "home") {
+      renderHomeView();
+    } else if (activeView === "studio") {
+      renderStudioView();
+    } else if (activeView === "schedule") {
+      renderScheduleView();
+    } else if (activeView === "settings") {
+      renderSettingsPage();
     } else {
-      const bars = parsedBrief
-        ? computeWorkloadPercentages(parsedBrief.memberLoads)
-        : [];
-      const resultHtml = parsedBrief
-        ? `
-          <div class="space-y-4 rounded-xl border border-[#c7cefa] bg-[#eef0ff]/60 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span class="inline-flex items-center gap-1 rounded-full bg-[#3b49df] px-2.5 py-0.5 text-[10px] font-semibold text-white">${escapeHtml(parsedBrief.mode.toUpperCase())}</span>
-                <p class="mt-1.5 text-xs font-semibold text-[#111827]">${escapeHtml(parsedBrief.summary)}</p>
-              </div>
-              <div class="flex items-center gap-2">
-                <button type="button" data-action="rebalance-sprint" class="rounded-lg border border-[#c7cefa] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
-                  Re-balance
-                </button>
-                <button type="button" data-action="save-sprint-tasks" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2e3bc4]">
-                  Save Sprint Tasks to Rubric
-                </button>
-              </div>
-            </div>
-
-            ${
-              bars.length > 0
-                ? `<div class="space-y-2">
-                    <div class="text-[10px] font-semibold tracking-wider text-[#4b5563]">WORKLOAD SPLIT</div>
-                    <div class="grid gap-2.5 sm:grid-cols-3">
-                      ${bars
-                        .map(
-                          (b) => `
-                        <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-xs">
-                          <div class="flex items-center justify-between font-semibold text-[#111827]">
-                            <span>${escapeHtml(b.name)}</span>
-                            <span class="font-mono-code text-[11px] text-[#3b49df]">${b.hours}h (${b.pct}%)</span>
-                          </div>
-                          <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
-                            <div class="h-full bg-[#3b49df]" style="width:${b.pct}%"></div>
-                          </div>
-                        </div>
-                      `
-                        )
-                        .join("")}
-                    </div>
-                  </div>`
-                : ""
-            }
-
-            <div class="grid gap-4 lg:grid-cols-2">
-              <div class="rounded-lg border border-[#e5e7eb] bg-white p-4">
-                <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">EXTRACTED REQUIREMENTS</div>
-                <ul class="mt-2 list-disc space-y-1.5 pl-4 text-xs text-[#4b5563]">
-                  ${parsedBrief.requirements.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
-                </ul>
-              </div>
-              <div class="rounded-lg border border-[#e5e7eb] bg-white p-4">
-                <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">SPRINT TASKS</div>
-                <div class="mt-2 space-y-1.5">
-                  ${parsedBrief.tasks
-                    .map(
-                      (t) => `
-                    <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-xs">
-                      <span class="truncate font-medium text-[#111827]">${escapeHtml(t.title)}</span>
-                      <span class="shrink-0 rounded bg-[#eef0ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">${escapeHtml(t.assignee)} · ${t.estimatedHours}h</span>
-                    </div>
-                  `
-                    )
-                    .join("")}
-                </div>
-              </div>
-            </div>
-          </div>
-        `
-        : "";
-
-      tabPanelHtml = `
-        <form id="brief-parser-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-[#111827]">Multimodal Brief Parser &amp; Sprint Splitter</h2>
-            <span class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">PDF · Screenshot · Text</span>
-          </div>
-          <label class="brief-dropzone block cursor-pointer rounded-lg p-4 text-center">
-            <span class="block text-xs font-semibold text-[#3b49df]">Drop assignment PDF or rubric screenshot, or browse</span>
-            <span class="mt-0.5 block text-[11px] text-[#64748b]">Supports PDF, PNG, JPG · Parsed using your active AI key</span>
-            <input id="brief-file-input" type="file" accept=".pdf,image/*" class="mt-2.5 block w-full text-xs text-[#4b5563] file:mr-3 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
-          </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Team Members (comma-separated)</span>
-            <input name="teamMembers" type="text" value="${escapeHtml(teamMembersRaw)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-          </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Or Paste Assignment Brief / Rubric</span>
-            <textarea name="briefText" rows="4" placeholder="Paste assignment requirements, weight %, or milestones…" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"></textarea>
-          </label>
-          <div class="flex justify-end">
-            <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
-              ${ICON_SPARKLES}
-              <span>Parse Brief &amp; Split Workload</span>
-            </button>
-          </div>
-        </form>
-        ${resultHtml}
-      `;
+      renderProjectWorkspace();
     }
-
-    const gcalUrl = buildGoogleCalendarUrl(assignment, course.code);
-    const exportUrl = getIcsExportUrl(assignment.id);
-
-    centerBodyEl!.innerHTML = `
-      <section class="border-b border-[#e5e7eb] px-6 pt-5">
-        <div class="mx-auto max-w-4xl">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <h1 class="text-xl font-bold text-[#111827]">${escapeHtml(assignment.title)}</h1>
-          <div class="flex items-center gap-2">
-            <a
-              href="${escapeHtml(exportUrl)}"
-              download="assignment-${escapeHtml(assignment.id)}.ics"
-              class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111827] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
-            >Export .ics</a>
-            ${
-              gcalUrl
-                ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">GCal ↗</a>`
-                : ""
-            }
-          </div>
-        </div>
-        <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-          <span class="rounded-full bg-[#fef3c7] px-2.5 py-0.5 text-[11px] font-medium text-[#b45309]">Due ${escapeHtml(formatFullDue(assignment.dueAt))}</span>
-          <span class="font-mono-code rounded-full bg-[#f1f3f7] px-2.5 py-0.5 text-[11px] font-medium text-[#4b5563]">Weight: ${assignment.weightPct}%</span>
-          <span class="tabular-nums rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0f766e]">${completedCount} / ${sprintTasks.length} tasks complete</span>
-          <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}">${assignment.status}</span>
-        </div>
-        <div class="mt-4 flex gap-6 overflow-x-auto text-xs">${tabsHtml}</div>
-        </div>
-      </section>
-      <section class="mx-auto max-w-4xl space-y-4 p-6">
-        ${tabPanelHtml}
-      </section>
-    `;
-
-    const inlineForm = document.getElementById("inline-assignment-form") as HTMLFormElement | null;
-    inlineForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(inlineForm);
-      const title = String(fd.get("title") ?? "").trim();
-      const status = String(fd.get("status") ?? "TODO") as AssignmentStatus;
-      const weightPct = Number(fd.get("weightPct") ?? 0);
-      const dueRaw = String(fd.get("dueAt") ?? "").trim();
-      const description = String(fd.get("description") ?? "");
-      const dueAt = dueRaw ? new Date(dueRaw).toISOString() : null;
-      const cleanDesc = description.trim() ? description : null;
-      const submitBtn = inlineForm.querySelector<HTMLButtonElement>("button[type='submit']");
-
-      const snapshot = structuredClone(courses);
-      // Optimistic instant UI update
-      assignment.title = title;
-      assignment.status = status;
-      assignment.weightPct = weightPct;
-      assignment.dueAt = dueAt;
-      assignment.description = cleanDesc;
-      saveCachedCourses(window.localStorage, courses);
-      renderHierarchyTree();
-      renderSchedulePane();
-      setButtonBusy(submitBtn, true, "Saving…");
-
-      try {
-        await updateAssignment(assignment.id, {
-          title,
-          status,
-          weightPct,
-          dueAt,
-          description: cleanDesc,
-        });
-        showToast("Assignment saved");
-        renderCenterWorkspace();
-      } catch (err) {
-        courses = snapshot;
-        saveCachedCourses(window.localStorage, courses);
-        renderAll();
-        showToast(err instanceof Error ? err.message : "Failed to update assignment", "error");
-      } finally {
-        setButtonBusy(submitBtn, false);
-      }
-    });
-
-    const inlineTaskForm = document.getElementById("inline-task-form") as HTMLFormElement | null;
-    inlineTaskForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(inlineTaskForm);
-      const title = String(fd.get("title") ?? "").trim();
-      const assignee = String(fd.get("assignee") ?? "").trim() || "Unassigned";
-      const estimatedHours = Number(fd.get("estimatedHours") ?? 2);
-      if (!title) return;
-      const submitBtn = inlineTaskForm.querySelector<HTMLButtonElement>("button[type='submit']");
-      setButtonBusy(submitBtn, true, "Adding…");
-
-      try {
-        const created = await createSprintTasks(assignment.id, [
-          { title, assignee, estimatedHours, priority: "MEDIUM" },
-        ]);
-        assignment.sprintTasks = [...(assignment.sprintTasks ?? []), ...created];
-        saveCachedCourses(window.localStorage, courses);
-        realtime.notifyTasksUpdated();
-        showToast("Sprint task added");
-        renderCenterWorkspace();
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to add task", "error");
-      } finally {
-        setButtonBusy(submitBtn, false);
-      }
-    });
-
-    const briefForm = document.getElementById("brief-parser-form") as HTMLFormElement | null;
-    briefForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(briefForm);
-      const briefText = String(fd.get("briefText") ?? "").trim();
-      teamMembersRaw = String(fd.get("teamMembers") ?? "");
-      const teamMembers = parseTeamMembersInput(teamMembersRaw);
-      const fileInput = document.getElementById("brief-file-input") as HTMLInputElement | null;
-      const file = fileInput?.files?.[0];
-      const submitBtn = briefForm.querySelector<HTMLButtonElement>("button[type='submit']");
-
-      let fileBase64: string | undefined;
-      let mimeType: string | undefined;
-      let fileName: string | undefined;
-      if (file) {
-        ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
-      }
-
-      setButtonBusy(submitBtn, true, "Parsing…");
-      try {
-        parsedBrief = await parseAssignmentBrief(
-          {
-            text: briefText || undefined,
-            fileBase64,
-            mimeType,
-            fileName,
-            teamMembers,
-          },
-          buildByokRequestHeaders(byokConfig)
-        );
-        showToast("Brief parsed & workload split");
-        renderCenterWorkspace();
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to parse brief", "error");
-      } finally {
-        setButtonBusy(submitBtn, false);
-      }
-    });
-  }
-
-  function renderSchedulePane(): void {
-    const selected = findSelectedContext();
-    const conflictSummary = detectAssignmentConflicts(courses);
-    const conflictBadgeEl = document.getElementById("schedule-conflict-badge");
-
-    if (conflictBadgeEl) {
-      if (conflictSummary.conflicts.length === 0) {
-        conflictBadgeEl.textContent = "Conflict-Free";
-        conflictBadgeEl.className =
-          "tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]";
-      } else {
-        conflictBadgeEl.textContent = `${conflictSummary.conflicts.length} Conflict${
-          conflictSummary.conflicts.length === 1 ? "" : "s"
-        }`;
-        conflictBadgeEl.className =
-          "tabular-nums rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]";
-      }
-    }
-
-    const upcoming = courses
-      .flatMap((course) =>
-        course.topics.flatMap((topic) =>
-          topic.assignments
-            .filter((a) => a.dueAt)
-            .map((a) => ({ course, topic, assignment: a }))
-        )
-      )
-      .sort((a, b) => new Date(a.assignment.dueAt!).getTime() - new Date(b.assignment.dueAt!).getTime());
-
-    const activeCard = selected
-      ? `
-        <div class="rounded-xl border border-[#c7cefa] bg-[#eef0ff] p-3.5 text-xs">
-          <div class="font-mono-code text-[10px] font-semibold text-[#3b49df]">${escapeHtml(selected.course.code)} · ACTIVE</div>
-          <div class="mt-1 font-semibold text-[#111827]">${escapeHtml(selected.assignment.title)}</div>
-          <div class="mt-1 text-[11px] text-[#4b5563]">${escapeHtml(formatFullDue(selected.assignment.dueAt))}</div>
-        </div>
-      `
-      : "";
-
-    const conflictAlert =
-      conflictSummary.conflicts.length > 0
-        ? `
-          <div class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] p-3 text-xs">
-            <div class="font-semibold text-[#be123c]">Schedule Conflict Detected</div>
-            <p class="mt-0.5 text-[11px] text-[#4b5563]">${conflictSummary.conflicts.length} overlapping deadline window${conflictSummary.conflicts.length === 1 ? "" : "s"} found. Consider shifting one due date.</p>
-          </div>
-        `
-        : "";
-
-    const listHtml =
-      upcoming.length === 0
-        ? `<div class="rounded-lg border border-dashed border-[#e5e7eb] bg-white p-4 text-center text-xs text-[#64748b]">No scheduled deadlines yet. Add a due date to any assignment or export an .ics calendar.</div>`
-        : upcoming
-            .map(({ course, assignment }) => {
-              const hasConflict = conflictSummary.conflictingIds.has(assignment.id);
-              const gcalUrl = buildGoogleCalendarUrl(assignment, course.code);
-              const relDue = formatRelativeDue(assignment.dueAt);
-              return `
-              <div class="flex items-center justify-between gap-2 rounded-lg border ${
-                hasConflict ? "border-[#fecdd3] bg-[#fff1f2]" : "border-[#e5e7eb] bg-white"
-              } px-3 py-2.5 text-xs hover:border-[#d1d5db]">
-                <button
-                  type="button"
-                  data-action="select-assignment"
-                  data-id="${escapeHtml(assignment.id)}"
-                  class="min-w-0 flex-1 text-left"
-                >
-                  <div class="flex items-center gap-1.5">
-                    <span class="truncate font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
-                    ${
-                      hasConflict
-                        ? `<span class="shrink-0 rounded bg-[#fff1f2] px-1.5 py-0.5 text-[9px] font-semibold text-[#be123c]">Conflict</span>`
-                        : ""
-                    }
-                  </div>
-                  <div class="font-mono-code mt-0.5 text-[10px] text-[#64748b]">${escapeHtml(course.code)} · ${escapeHtml(relDue || formatShortDue(assignment.dueAt))}</div>
-                </button>
-                ${
-                  gcalUrl
-                    ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="shrink-0 rounded-md border border-[#e5e7eb] bg-white px-2 py-1 text-[10px] font-semibold text-[#3b49df] hover:border-[#c7cefa] hover:bg-[#eef0ff]">GCal ↗</a>`
-                    : ""
-                }
-              </div>
-            `;
-            })
-            .join("");
-
-    scheduleBodyEl!.innerHTML = `
-      <div class="space-y-3">
-        ${activeCard}
-        ${conflictAlert}
-        <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">UPCOMING DEADLINES</div>
-        <div class="space-y-2">${listHtml}</div>
-      </div>
-    `;
   }
 
   function renderAll(): void {
     applyResponsiveLayout();
     renderHierarchyTree();
-    renderCenterWorkspace();
-    renderSchedulePane();
-    renderPresence();
-    renderByokBadge();
-    realtime.joinRoom(state.selectedAssignmentId);
+    renderMainCanvas();
+    realtime.joinRoom(activeView === "workspace" ? state.selectedAssignmentId : null);
   }
 
   function closeModal(): void {
@@ -1448,75 +1918,28 @@ export function initWorkspace(): void {
           <input name="title" required maxlength="120" value="${escapeHtml(mode.course.title)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
         </label>
       `;
-    } else if (mode.kind === "create-topic") {
-      modalTitleEl.textContent = "New Topic";
-      modalSubmitEl.textContent = "Create Topic";
-      modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Topic Title</span>
-          <input name="title" required maxlength="120" placeholder="Consensus & Fault Tolerance" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-        </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Order</span>
-          <input name="order" type="number" min="0" value="0" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-        </label>
-      `;
-    } else if (mode.kind === "edit-topic") {
-      modalTitleEl.textContent = "Edit Topic";
-      modalSubmitEl.textContent = "Save Topic";
-      modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Topic Title</span>
-          <input name="title" required maxlength="120" value="${escapeHtml(mode.topic.title)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-        </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Order</span>
-          <input name="order" type="number" min="0" value="${mode.topic.order}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-        </label>
-      `;
     } else if (mode.kind === "create-assignment") {
-      modalTitleEl.textContent = "New Assignment";
-      modalSubmitEl.textContent = "Create Assignment";
+      modalTitleEl.textContent = "New Blank Project";
+      modalSubmitEl.textContent = "Create Project";
       modalFieldsEl.innerHTML = `
         <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Assignment Title</span>
+          <span class="font-medium text-[#4b5563]">Project / Assignment Title</span>
           <input name="title" required autofocus maxlength="160" placeholder="Raft Consensus Lab" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
         </label>
-        <div class="space-y-2">
-          <span class="block text-xs font-medium text-[#4b5563]">Drop Assignment Brief <span class="font-normal text-[#64748b]">(Optional · AI auto-splits tasks)</span></span>
-          <label class="brief-dropzone block cursor-pointer rounded-lg p-3.5 text-center">
-            <span class="block text-xs font-semibold text-[#3b49df]">Drop PDF or rubric screenshot, or browse</span>
-            <span class="mt-0.5 block text-[11px] text-[#64748b]">Supports PDF, PNG, JPG</span>
-            <input id="modal-brief-file-input" type="file" accept=".pdf,image/*" class="mt-2 block w-full text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block text-xs">
+            <span class="font-medium text-[#4b5563]">Weight (%)</span>
+            <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
           </label>
-          <textarea name="briefText" rows="3" placeholder="Or paste assignment brief / rubric text…" class="w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"></textarea>
+          <label class="block text-xs">
+            <span class="font-medium text-[#4b5563]">Due Date</span>
+            <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          </label>
         </div>
-        <details class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-2">
-          <summary class="cursor-pointer select-none text-[11px] font-medium text-[#4b5563]">Optional: due date &amp; weight %</summary>
-          <div class="mt-2.5 grid grid-cols-2 gap-2.5">
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Weight (%)</span>
-              <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Due Date</span>
-              <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            </label>
-          </div>
-        </details>
       `;
-
-      const modalFileEl = document.getElementById("modal-brief-file-input") as HTMLInputElement | null;
-      const modalBriefTextEl = modalFieldsEl.querySelector<HTMLTextAreaElement>("textarea[name='briefText']");
-      const syncCreateBtnLabel = () => {
-        const hasBrief = Boolean(modalFileEl?.files?.length) || Boolean(modalBriefTextEl?.value.trim());
-        modalSubmitEl.textContent = hasBrief ? "Create & Parse Brief" : "Create Assignment";
-      };
-      modalFileEl?.addEventListener("change", syncCreateBtnLabel);
-      modalBriefTextEl?.addEventListener("input", syncCreateBtnLabel);
     } else if (mode.kind === "edit-assignment") {
-      modalTitleEl.textContent = "Edit Assignment";
-      modalSubmitEl.textContent = "Save Assignment";
+      modalTitleEl.textContent = "Edit Project Details";
+      modalSubmitEl.textContent = "Save Changes";
       modalFieldsEl.innerHTML = `
         <label class="block text-xs">
           <span class="font-medium text-[#4b5563]">Title</span>
@@ -1541,59 +1964,19 @@ export function initWorkspace(): void {
           <input name="dueAt" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(mode.assignment.dueAt))}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
         </label>
       `;
-    } else if (mode.kind === "byok-settings") {
-      modalTitleEl.textContent = "Bring Your Own Key (BYOK) AI Settings";
-      modalSubmitEl.textContent = "Save Key Config";
-      const providerOptionsHtml = BYOK_PROVIDER_OPTIONS.map(
-        (p) =>
-          `<option value="${p.id}" ${byokConfig.provider === p.id ? "selected" : ""}>${escapeHtml(p.label)}</option>`
-      ).join("");
-      modalFieldsEl.innerHTML = `
-        <div class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] p-3 text-[11px] text-[#4b5563]">
-          Keys are never logged or returned in plaintext. Choose Browser <code>localStorage</code> or Server AES-256-GCM encryption.
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Provider</span>
-            <select name="provider" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827]">
-              ${providerOptionsHtml}
-            </select>
-          </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Storage Mode</span>
-            <select name="storageMode" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827]">
-              <option value="browser" ${byokConfig.storageMode === "browser" ? "selected" : ""}>Browser localStorage</option>
-              <option value="server" ${byokConfig.storageMode === "server" ? "selected" : ""}>Server Encrypted (AES-256-GCM)</option>
-            </select>
-          </label>
-        </div>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">API Key</span>
-          <input id="byok-key-input" name="apiKey" type="password" value="${escapeHtml(byokConfig.browserApiKey)}" placeholder="AIza... or sk-..." class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827]" />
-        </label>
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <button type="button" data-action="byok-test-ping" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
-            Test Ping
-          </button>
-          <button type="button" data-action="byok-revoke" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-1.5 text-xs font-medium text-[#be123c] hover:bg-white">
-            Revoke Key
-          </button>
-        </div>
-        <p id="byok-ping-status" class="hidden text-xs"></p>
-      `;
     } else if (mode.kind === "manage-members") {
       modalTitleEl.textContent = `Team · ${mode.course.code} ${mode.course.title}`;
       modalSubmitEl.classList.add("hidden");
       renderManageMembersModalBody(mode.course);
     } else if (mode.kind === "confirm-delete") {
-      modalTitleEl.textContent = `Delete ${mode.entityType}`;
+      modalTitleEl.textContent = `Delete ${mode.entityType === "course" ? "Course" : "Project"}`;
       modalSubmitEl.textContent = "Delete";
       modalSubmitEl.className =
         "rounded-lg bg-[#be123c] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9f1239]";
       modalFieldsEl.innerHTML = `
         <p class="text-xs text-[#4b5563]">
           Are you sure you want to delete <strong class="text-[#111827]">${escapeHtml(mode.label)}</strong>?
-          ${mode.entityType !== "assignment" ? "This will also remove all nested items." : ""}
+          ${mode.entityType === "course" ? "This will also remove all projects inside it." : ""}
         </p>
       `;
     }
@@ -1623,7 +2006,7 @@ export function initWorkspace(): void {
                   </div>
                   <div class="flex shrink-0 items-center gap-1.5">
                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      m.role === "OWNER" ? "bg-[#eef0ff] text-[#3b49df]" : "bg-white text-[#4b5563] border border-[#e5e7eb]"
+                      m.role === "OWNER" ? "bg-[#eef0ff] text-[#3b49df]" : "border border-[#e5e7eb] bg-white text-[#4b5563]"
                     }">${m.role}</span>
                     ${
                       canRemove
@@ -1713,7 +2096,7 @@ export function initWorkspace(): void {
   }
 
   async function seedSampleWorkspace(triggerBtn?: HTMLButtonElement | null): Promise<void> {
-    setButtonBusy(triggerBtn, true, "Seeding…");
+    setButtonBusy(triggerBtn, true, "Loading…");
     try {
       const seeded = await seedSampleWorkspaceApi();
       courses = seeded.courses;
@@ -1721,6 +2104,7 @@ export function initWorkspace(): void {
       saveCachedCourses(window.localStorage, courses);
       const firstTopic = seeded.topic ?? seeded.course.topics?.[0];
       const firstAssignment = seeded.primaryAssignment ?? firstTopic?.assignments?.[0];
+      activeView = "workspace";
       persistState({
         ...state,
         selectedAssignmentId: firstAssignment?.id ?? null,
@@ -1756,7 +2140,7 @@ export function initWorkspace(): void {
     if (!healthPillEl) return;
     if (!navigator.onLine) {
       isOffline = true;
-      healthPillEl.textContent = "PWA Offline";
+      healthPillEl.textContent = "Offline";
       offlineBannerEl?.classList.remove("hidden");
       return;
     }
@@ -1764,11 +2148,11 @@ export function initWorkspace(): void {
     try {
       const data = await fetchHealth();
       isOffline = false;
-      healthPillEl.textContent = data.status === "ok" ? "API · Live" : "API · Degraded";
+      healthPillEl.textContent = data.status === "ok" ? "Live" : "Degraded";
       offlineBannerEl?.classList.add("hidden");
     } catch {
       isOffline = true;
-      healthPillEl.textContent = "PWA Offline";
+      healthPillEl.textContent = "Offline";
       offlineBannerEl?.classList.remove("hidden");
     }
   }
@@ -1801,116 +2185,24 @@ export function initWorkspace(): void {
           title: String(fd.get("title") ?? "").trim(),
         });
         showToast("Course updated");
-      } else if (activeModal.kind === "create-topic") {
-        const created = await createTopic(activeModal.courseId, {
-          title: String(fd.get("title") ?? "").trim(),
-          order: Number(fd.get("order") ?? 0),
-        });
-        persistState({
-          ...state,
-          expandedCourseIds: state.expandedCourseIds.includes(activeModal.courseId)
-            ? state.expandedCourseIds
-            : [...state.expandedCourseIds, activeModal.courseId],
-          expandedTopicIds: state.expandedTopicIds.includes(created.id)
-            ? state.expandedTopicIds
-            : [...state.expandedTopicIds, created.id],
-        });
-        showToast("Topic created");
-      } else if (activeModal.kind === "edit-topic") {
-        await updateTopic(activeModal.topic.id, {
-          title: String(fd.get("title") ?? "").trim(),
-          order: Number(fd.get("order") ?? 0),
-        });
-        showToast("Topic updated");
       } else if (activeModal.kind === "create-assignment") {
         const targetCourseId = activeModal.courseId;
         const dueRaw = String(fd.get("dueAt") ?? "").trim();
-        const briefText = String(fd.get("briefText") ?? "").trim();
-        const weightPct = Number(fd.get("weightPct") ?? 20);
-        const modalFileEl = document.getElementById("modal-brief-file-input") as HTMLInputElement | null;
-        const file = modalFileEl?.files?.[0];
-
         const created = await createCourseAssignment(targetCourseId, {
           title: String(fd.get("title") ?? "").trim(),
-          weightPct,
+          weightPct: Number(fd.get("weightPct") ?? 20),
           dueAt: dueRaw ? new Date(dueRaw).toISOString() : null,
-          description: briefText || null,
         });
-
-        let toastMsg = "Assignment created";
-        if (file || briefText) {
-          setButtonBusy(modalSubmitEl, true, "Parsing brief…");
-          try {
-            let fileBase64: string | undefined;
-            let mimeType: string | undefined;
-            let fileName: string | undefined;
-            if (file) {
-              ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
-            }
-            const targetCourse = courses.find((c) => c.id === targetCourseId);
-            const courseMembers =
-              targetCourse?.members && targetCourse.members.length > 0
-                ? targetCourse.members.map((m) => m.name)
-                : currentUser
-                  ? [currentUser.name]
-                  : parseTeamMembersInput(teamMembersRaw);
-
-            const parsed = await parseAssignmentBrief(
-              {
-                text: briefText || undefined,
-                fileBase64,
-                mimeType,
-                fileName,
-                teamMembers: courseMembers,
-              },
-              buildByokRequestHeaders(byokConfig)
-            );
-            parsedBrief = parsed;
-
-            const patch: { weightPct?: number; dueAt?: string | null; description?: string | null } = {};
-            if (parsed.weightPct !== null && weightPct === 20) {
-              patch.weightPct = parsed.weightPct;
-            }
-            if (parsed.dueAt && !dueRaw) {
-              patch.dueAt = parsed.dueAt;
-            }
-            if (parsed.summary && !briefText) {
-              patch.description = parsed.summary;
-            }
-            if (Object.keys(patch).length > 0) {
-              await updateAssignment(created.id, patch);
-            }
-
-            if (parsed.tasks.length > 0) {
-              await createSprintTasks(
-                created.id,
-                parsed.tasks.map((t) => ({
-                  title: t.title,
-                  assignee: t.assignee,
-                  estimatedHours: t.estimatedHours,
-                  priority: t.priority,
-                }))
-              );
-              toastMsg = `Assignment created & split into ${parsed.tasks.length} task(s)`;
-            } else {
-              toastMsg = "Assignment created & brief parsed";
-            }
-          } catch {
-            toastMsg = "Assignment created (brief parsing skipped)";
-          }
-        }
-
         activeView = "workspace";
         persistState({
           ...state,
           selectedAssignmentId: created.id,
-          activeTab: "rubric",
-          expandedCourseIds: state.expandedCourseIds.includes(activeModal.courseId)
+          expandedCourseIds: state.expandedCourseIds.includes(targetCourseId)
             ? state.expandedCourseIds
-            : [...state.expandedCourseIds, activeModal.courseId],
+            : [...state.expandedCourseIds, targetCourseId],
           activeMobilePane: "workspace",
         });
-        showToast(toastMsg);
+        showToast("Project created");
       } else if (activeModal.kind === "edit-assignment") {
         const dueRaw = String(fd.get("dueAt") ?? "").trim();
         await updateAssignment(activeModal.assignment.id, {
@@ -1919,49 +2211,14 @@ export function initWorkspace(): void {
           status: String(fd.get("status") ?? "TODO") as AssignmentStatus,
           dueAt: dueRaw ? new Date(dueRaw).toISOString() : null,
         });
-        showToast("Assignment updated");
-      } else if (activeModal.kind === "byok-settings") {
-        const provider = String(fd.get("provider") ?? "google") as ByokProvider;
-        const storageMode = String(fd.get("storageMode") ?? "browser") as ByokStorageMode;
-        const apiKey = String(fd.get("apiKey") ?? "").trim();
-
-        if (storageMode === "server") {
-          if (apiKey) {
-            await saveServerByokKey(byokConfig.userId, { provider, apiKey });
-          }
-          const serverKeys = await listByokKeys(byokConfig.userId);
-          byokConfig = {
-            ...byokConfig,
-            provider,
-            storageMode,
-            browserApiKey: "",
-            serverHasKey: serverKeys.keys.some((k) => k.provider === provider),
-          };
-          saveByokConfig(window.localStorage, byokConfig);
-          showToast(`Saved encrypted ${provider} key`);
-        } else {
-          byokConfig = {
-            ...byokConfig,
-            provider,
-            storageMode: "browser",
-            browserApiKey: apiKey,
-          };
-          saveByokConfig(window.localStorage, byokConfig);
-          showToast(apiKey ? `Saved ${provider} key in browser` : "BYOK cleared");
-        }
-        renderByokBadge();
+        showToast("Project updated");
       } else if (activeModal.kind === "confirm-delete") {
         const snapshot = structuredClone(courses);
         const delId = activeModal.id;
         const entityType = activeModal.entityType;
         if (entityType === "course") {
           courses = courses.filter((c) => c.id !== delId);
-        } else if (entityType === "topic") {
-          courses = courses.map((c) => ({
-            ...c,
-            topics: c.topics.filter((t) => t.id !== delId),
-          }));
-        } else if (entityType === "assignment") {
+        } else {
           courses = courses.map((c) => ({
             ...c,
             topics: c.topics.map((t) => ({
@@ -1978,8 +2235,7 @@ export function initWorkspace(): void {
 
         try {
           if (entityType === "course") await deleteCourse(delId);
-          if (entityType === "topic") await deleteTopic(delId);
-          if (entityType === "assignment") await deleteAssignment(delId);
+          else await deleteAssignment(delId);
         } catch (err) {
           courses = snapshot;
           saveCachedCourses(window.localStorage, courses);
@@ -2002,12 +2258,66 @@ export function initWorkspace(): void {
     }
   });
 
+  document.addEventListener("change", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    if (target instanceof HTMLSelectElement && target.dataset.action === "studio-reassign-task") {
+      const idx = Number(target.dataset.index);
+      if (studioDraft && studioDraft.parsed.tasks[idx]) {
+        studioDraft.parsed.tasks[idx].assignee = target.value;
+        const loads: Record<string, number> = {};
+        for (const m of studioDraft.teamMembers) loads[m] = 0;
+        for (const t of studioDraft.parsed.tasks) {
+          loads[t.assignee] = Math.round(((loads[t.assignee] ?? 0) + t.estimatedHours) * 10) / 10;
+        }
+        studioDraft.parsed.memberLoads = loads;
+        renderStudioView();
+      }
+    } else if (target instanceof HTMLSelectElement && target.dataset.action === "reassign-task") {
+      const taskId = target.dataset.taskId;
+      const selected = findSelectedContext();
+      const task = selected?.assignment.sprintTasks?.find((t) => t.id === taskId);
+      if (selected && task) {
+        const prev = task.assignee;
+        task.assignee = target.value;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateSprintTask(taskId!, { assignee: target.value })
+          .then(() => {
+            realtime.notifyTasksUpdated();
+          })
+          .catch((err) => {
+            task.assignee = prev;
+            saveCachedCourses(window.localStorage, courses);
+            renderProjectWorkspace();
+            showToast(err instanceof Error ? err.message : "Failed to reassign task", "error");
+          });
+      }
+    }
+  });
+
   document.addEventListener("click", (e) => {
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-action]");
     if (!target) return;
     const action = target.dataset.action;
 
-    if (action === "new-course") {
+    if (action === "nav-home") {
+      activeView = "home";
+      persistState({ ...state, activeMobilePane: "workspace" });
+      renderAll();
+    } else if (action === "nav-schedule") {
+      activeView = "schedule";
+      persistState({ ...state, activeMobilePane: "workspace" });
+      renderAll();
+    } else if (action === "open-settings") {
+      activeView = activeView === "settings" ? "home" : "settings";
+      persistState({ ...state, activeMobilePane: "workspace" });
+      renderAll();
+      if (activeView === "settings") {
+        void syncServerByokKeys();
+      }
+    } else if (action === "new-course") {
       openModal({ kind: "create-course" });
     } else if (action === "edit-course") {
       const course = courses.find((c) => c.id === target.dataset.id);
@@ -2019,18 +2329,14 @@ export function initWorkspace(): void {
         id: target.dataset.id,
         label: target.dataset.label ?? "Course",
       });
-    } else if (action === "new-topic" && target.dataset.courseId) {
-      openModal({ kind: "create-topic", courseId: target.dataset.courseId });
-    } else if (action === "edit-topic") {
-      const topic = courses.flatMap((c) => c.topics).find((t) => t.id === target.dataset.id);
-      if (topic) openModal({ kind: "edit-topic", topic });
-    } else if (action === "delete-topic" && target.dataset.id) {
-      openModal({
-        kind: "confirm-delete",
-        entityType: "topic",
-        id: target.dataset.id,
-        label: target.dataset.label ?? "Topic",
-      });
+    } else if (action === "new-blank-project") {
+      const sel = document.getElementById("home-course-select") as HTMLSelectElement | null;
+      const cId = sel?.value && sel.value !== "__new__" ? sel.value : courses[0]?.id;
+      if (cId) {
+        openModal({ kind: "create-assignment", courseId: cId });
+      } else {
+        openModal({ kind: "create-course" });
+      }
     } else if (action === "new-assignment" && target.dataset.courseId) {
       openModal({ kind: "create-assignment", courseId: target.dataset.courseId });
     } else if (action === "edit-assignment") {
@@ -2044,7 +2350,7 @@ export function initWorkspace(): void {
         kind: "confirm-delete",
         entityType: "assignment",
         id: target.dataset.id,
-        label: target.dataset.label ?? "Assignment",
+        label: target.dataset.label ?? "Project",
       });
     } else if (action === "toggle-course" && target.dataset.id) {
       persistState({
@@ -2052,31 +2358,193 @@ export function initWorkspace(): void {
         expandedCourseIds: toggleIdInList(state.expandedCourseIds, target.dataset.id),
       });
       renderHierarchyTree();
-    } else if (action === "toggle-topic" && target.dataset.id) {
-      persistState({
-        ...state,
-        expandedTopicIds: toggleIdInList(state.expandedTopicIds, target.dataset.id),
-      });
-      renderHierarchyTree();
     } else if (action === "select-assignment" && target.dataset.id) {
       activeView = "workspace";
+      activeTaskFilter = "all";
       persistState({
         ...state,
         selectedAssignmentId: target.dataset.id,
         activeMobilePane: "workspace",
       });
       renderAll();
-    } else if (action === "open-settings") {
-      activeView = activeView === "settings" ? "workspace" : "settings";
-      persistState({ ...state, activeMobilePane: "workspace" });
-      applyResponsiveLayout();
-      renderCenterWorkspace();
-      if (activeView === "settings") {
-        void syncServerByokKeys();
+    } else if (action === "studio-remove-member" && studioDraft) {
+      const idx = Number(target.dataset.index);
+      studioDraft.teamMembers = studioDraft.teamMembers.filter((_, i) => i !== idx);
+      void rebalanceStudioDraft();
+    } else if (action === "studio-rebalance") {
+      void rebalanceStudioDraft();
+    } else if (action === "studio-remove-rubric" && studioDraft) {
+      const idx = Number(target.dataset.index);
+      studioDraft.rubricItems = studioDraft.rubricItems.filter((_, i) => i !== idx);
+      renderStudioView();
+    } else if (action === "launch-studio-project" && studioDraft) {
+      const btn = target as HTMLButtonElement;
+      setButtonBusy(btn, true, "Launching…");
+      const draft = studioDraft;
+      void createCourseAssignment(draft.courseId, {
+        title: draft.title.trim() || "New Group Project",
+        weightPct: draft.weightPct,
+        dueAt: draft.dueAt,
+        description: draft.parsed.summary || draft.briefText || null,
+        rubricItems: draft.rubricItems,
+      })
+        .then(async (created) => {
+          if (draft.parsed.tasks.length > 0) {
+            await createSprintTasks(
+              created.id,
+              draft.parsed.tasks.map((t) => ({
+                title: t.title,
+                assignee: t.assignee,
+                estimatedHours: t.estimatedHours,
+                priority: t.priority,
+              }))
+            );
+          }
+          try {
+            const inv = await createCourseInviteLink(draft.courseId);
+            const fullUrl = `${window.location.origin}${inv.invitePath}`;
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(fullUrl).catch(() => {});
+            }
+          } catch {
+            // invite link copy is best-effort
+          }
+          studioDraft = null;
+          activeView = "workspace";
+          persistState({
+            ...state,
+            selectedAssignmentId: created.id,
+            expandedCourseIds: state.expandedCourseIds.includes(draft.courseId)
+              ? state.expandedCourseIds
+              : [...state.expandedCourseIds, draft.courseId],
+            activeMobilePane: "workspace",
+          });
+          await refreshCourses();
+          showToast("Project launched & invite link copied");
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : "Failed to launch project", "error");
+        })
+        .finally(() => setButtonBusy(btn, false));
+    } else if (action === "filter-tasks" && target.dataset.filter) {
+      activeTaskFilter = target.dataset.filter as TaskFilter;
+      renderProjectWorkspace();
+    } else if (action === "cycle-assignment-status") {
+      const selected = findSelectedContext();
+      if (selected) {
+        const order: AssignmentStatus[] = ["TODO", "IN_PROGRESS", "DONE"];
+        const nextStatus = order[(order.indexOf(selected.assignment.status) + 1) % order.length];
+        selected.assignment.status = nextStatus;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateAssignment(selected.assignment.id, { status: nextStatus }).catch(() => {});
       }
-    } else if (action === "close-settings") {
-      activeView = "workspace";
-      renderCenterWorkspace();
+    } else if (action === "rebalance-workspace-tasks") {
+      const selected = findSelectedContext();
+      const tasks = selected?.assignment.sprintTasks ?? [];
+      if (selected && tasks.length > 0) {
+        const members = Array.from(
+          new Set([
+            ...(selected.course.members?.map((m) => m.name) ?? []),
+            ...tasks.map((t) => t.assignee).filter(Boolean),
+          ])
+        );
+        void rebalanceWorkload({
+          tasks: tasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            estimatedHours: t.estimatedHours,
+            priority: t.priority,
+            assignee: t.assignee,
+          })),
+          teamMembers: members,
+        })
+          .then(async (res) => {
+            await Promise.all(
+              res.tasks.map((rt) =>
+                updateSprintTask(rt.id, { assignee: rt.assignee })
+              )
+            );
+            realtime.notifyTasksUpdated();
+            await refreshCourses();
+            showToast("Workload re-balanced fairly");
+          })
+          .catch((err) => {
+            showToast(err instanceof Error ? err.message : "Re-balance failed", "error");
+          });
+      }
+    } else if (action === "toggle-sprint-task" && target.dataset.taskId) {
+      const selected = findSelectedContext();
+      const taskId = target.dataset.taskId;
+      const task = selected?.assignment.sprintTasks?.find((t) => t.id === taskId);
+      if (selected && task) {
+        const nextCompleted = !task.completed;
+        task.completed = nextCompleted;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateSprintTask(taskId, { completed: nextCompleted })
+          .then(() => {
+            realtime.notifyTasksUpdated();
+          })
+          .catch((err) => {
+            task.completed = !nextCompleted;
+            saveCachedCourses(window.localStorage, courses);
+            renderProjectWorkspace();
+            showToast(err instanceof Error ? err.message : "Failed to update task", "error");
+          });
+      }
+    } else if (action === "delete-sprint-task" && target.dataset.taskId) {
+      const selected = findSelectedContext();
+      const taskId = target.dataset.taskId;
+      if (selected?.assignment.sprintTasks) {
+        const prev = [...selected.assignment.sprintTasks];
+        selected.assignment.sprintTasks = prev.filter((t) => t.id !== taskId);
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void deleteSprintTask(taskId)
+          .then(() => {
+            realtime.notifyTasksUpdated();
+          })
+          .catch((err) => {
+            selected.assignment.sprintTasks = prev;
+            saveCachedCourses(window.localStorage, courses);
+            renderProjectWorkspace();
+            showToast(err instanceof Error ? err.message : "Failed to delete task", "error");
+          });
+      }
+    } else if (action === "toggle-rubric-item" && target.dataset.rubricId) {
+      const selected = findSelectedContext();
+      if (selected?.assignment.rubricItems) {
+        const next = selected.assignment.rubricItems.map((r) =>
+          r.id === target.dataset.rubricId ? { ...r, checked: !r.checked } : r
+        );
+        selected.assignment.rubricItems = next;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateAssignment(selected.assignment.id, { rubricItems: next }).catch(() => {});
+      }
+    } else if (action === "delete-rubric-item" && target.dataset.rubricId) {
+      const selected = findSelectedContext();
+      if (selected?.assignment.rubricItems) {
+        const next = selected.assignment.rubricItems.filter(
+          (r) => r.id !== target.dataset.rubricId
+        );
+        selected.assignment.rubricItems = next;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateAssignment(selected.assignment.id, { rubricItems: next }).catch(() => {});
+      }
+    } else if (action === "delete-quick-link" && target.dataset.linkId) {
+      const selected = findSelectedContext();
+      if (selected?.assignment.quickLinks) {
+        const next = selected.assignment.quickLinks.filter(
+          (l) => l.id !== target.dataset.linkId
+        );
+        selected.assignment.quickLinks = next;
+        saveCachedCourses(window.localStorage, courses);
+        renderProjectWorkspace();
+        void updateAssignment(selected.assignment.id, { quickLinks: next }).catch(() => {});
+      }
     } else if (action === "select-byok-provider" && target.dataset.provider) {
       const nextProvider = target.dataset.provider as ByokProvider;
       const nextMeta = serverByokKeys.find((k) => k.provider === nextProvider);
@@ -2142,96 +2610,6 @@ export function initWorkspace(): void {
     } else if (action === "clear-local-cache") {
       window.localStorage.removeItem("synqronize:courses:cache:v1");
       showToast("Local workspace cache cleared");
-    } else if (action === "switch-tab" && target.dataset.tab) {
-      persistState({
-        ...state,
-        activeTab: target.dataset.tab as WorkspaceTab,
-      });
-      renderCenterWorkspace();
-    } else if (action === "toggle-sprint-task" && target.dataset.taskId) {
-      const selected = findSelectedContext();
-      const taskId = target.dataset.taskId;
-      const task = selected?.assignment.sprintTasks?.find((t) => t.id === taskId);
-      if (selected && task) {
-        const nextCompleted = !task.completed;
-        task.completed = nextCompleted;
-        saveCachedCourses(window.localStorage, courses);
-        renderCenterWorkspace();
-        void updateSprintTask(taskId, { completed: nextCompleted })
-          .then(() => {
-            realtime.notifyTasksUpdated();
-          })
-          .catch((err) => {
-            task.completed = !nextCompleted;
-            saveCachedCourses(window.localStorage, courses);
-            renderCenterWorkspace();
-            showToast(err instanceof Error ? err.message : "Failed to update task", "error");
-          });
-      }
-    } else if (action === "delete-sprint-task" && target.dataset.taskId) {
-      const selected = findSelectedContext();
-      const taskId = target.dataset.taskId;
-      if (selected?.assignment.sprintTasks) {
-        const prev = [...selected.assignment.sprintTasks];
-        selected.assignment.sprintTasks = prev.filter((t) => t.id !== taskId);
-        saveCachedCourses(window.localStorage, courses);
-        renderCenterWorkspace();
-        void deleteSprintTask(taskId)
-          .then(() => {
-            realtime.notifyTasksUpdated();
-          })
-          .catch((err) => {
-            selected.assignment.sprintTasks = prev;
-            saveCachedCourses(window.localStorage, courses);
-            renderCenterWorkspace();
-            showToast(err instanceof Error ? err.message : "Failed to delete task", "error");
-          });
-      }
-    } else if (action === "save-sprint-tasks" && parsedBrief) {
-      const selected = findSelectedContext();
-      if (selected) {
-        const btn = target as HTMLButtonElement;
-        setButtonBusy(btn, true, "Saving…");
-        void createSprintTasks(
-          selected.assignment.id,
-          parsedBrief.tasks.map((t) => ({
-            title: t.title,
-            assignee: t.assignee,
-            estimatedHours: t.estimatedHours,
-            priority: t.priority,
-          }))
-        )
-          .then((created) => {
-            selected.assignment.sprintTasks = [
-              ...(selected.assignment.sprintTasks ?? []),
-              ...created,
-            ];
-            saveCachedCourses(window.localStorage, courses);
-            persistState({ ...state, activeTab: "rubric" });
-            realtime.notifyTasksUpdated();
-            showToast(`Saved ${created.length} sprint task(s) to To-Do List`);
-            renderCenterWorkspace();
-          })
-          .catch((err) => {
-            showToast(err instanceof Error ? err.message : "Failed to save tasks", "error");
-          })
-          .finally(() => setButtonBusy(btn, false));
-      }
-    } else if (action === "rebalance-sprint" && parsedBrief) {
-      const members = parseTeamMembersInput(teamMembersRaw);
-      void rebalanceWorkload({ tasks: parsedBrief.tasks, teamMembers: members })
-        .then((res) => {
-          if (parsedBrief) {
-            parsedBrief = { ...parsedBrief, tasks: res.tasks, memberLoads: res.memberLoads };
-            renderCenterWorkspace();
-            showToast("Workload re-balanced");
-          }
-        })
-        .catch((err) => {
-          showToast(err instanceof Error ? err.message : "Re-balance failed", "error");
-        });
-    } else if (action === "byok-settings") {
-      openModal({ kind: "byok-settings" });
     } else if (action === "manage-members") {
       const courseId = target.dataset.courseId;
       const targetCourse =
@@ -2338,7 +2716,8 @@ export function initWorkspace(): void {
     } else if (action === "sign-out") {
       void signOutApi().finally(() => {
         currentUser = null;
-        activeView = "workspace";
+        activeView = "home";
+        studioDraft = null;
         courses = [];
         window.localStorage.removeItem("synqronize:courses:cache:v1");
         realtime.disconnect();
@@ -2351,40 +2730,6 @@ export function initWorkspace(): void {
         document.getElementById("auth-card")?.classList.remove("hidden");
         showToast("Signed out");
       });
-    } else if (action === "byok-test-ping" && modalFormEl) {
-      const fd = new FormData(modalFormEl);
-      const provider = String(fd.get("provider") ?? "google") as ByokProvider;
-      const apiKey = String(fd.get("apiKey") ?? "").trim() || undefined;
-      const statusEl = document.getElementById("byok-ping-status");
-      if (statusEl) {
-        statusEl.textContent = "Testing provider connection…";
-        statusEl.className = "text-xs text-[#475569]";
-      }
-      void testByokKey(byokConfig.userId, { provider, apiKey })
-        .then((res) => {
-          if (statusEl) {
-            statusEl.textContent = `✓ Connected to ${res.provider} (${res.latencyMs ?? 0}ms)`;
-            statusEl.className = "text-xs font-medium text-[#047857]";
-          }
-        })
-        .catch((err) => {
-          if (statusEl) {
-            statusEl.textContent = `✕ ${err instanceof Error ? err.message : "Ping failed"}`;
-            statusEl.className = "text-xs font-medium text-[#b91c1c]";
-          }
-        });
-    } else if (action === "byok-revoke" && modalFormEl) {
-      const fd = new FormData(modalFormEl);
-      const provider = String(fd.get("provider") ?? "google") as ByokProvider;
-      byokConfig = clearBrowserByokKey(window.localStorage, {
-        ...byokConfig,
-        serverHasKey: false,
-      });
-      void revokeServerByokKey(byokConfig.userId, provider).catch(() => {});
-      const keyInput = document.getElementById("byok-key-input") as HTMLInputElement | null;
-      if (keyInput) keyInput.value = "";
-      renderByokBadge();
-      showToast(`Revoked ${provider} key`);
     } else if (action === "seed-sample") {
       void seedSampleWorkspace(target as HTMLButtonElement);
     }
@@ -2395,16 +2740,19 @@ export function initWorkspace(): void {
     applyResponsiveLayout();
   });
 
-  document.getElementById("toggle-right-pane")?.addEventListener("click", () => {
-    persistState({ ...state, rightPaneCollapsed: !state.rightPaneCollapsed });
-    applyResponsiveLayout();
-  });
-
   document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const pane = btn.dataset.mobilePane as MobilePane;
-      persistState({ ...state, activeMobilePane: pane });
-      applyResponsiveLayout();
+      if (pane === "schedule") {
+        activeView = "schedule";
+        persistState({ ...state, activeMobilePane: "workspace" });
+      } else if (pane === "workspace") {
+        if (activeView === "schedule") activeView = "home";
+        persistState({ ...state, activeMobilePane: "workspace" });
+      } else {
+        persistState({ ...state, activeMobilePane: "hierarchy" });
+      }
+      renderAll();
     });
   });
 
@@ -2435,21 +2783,11 @@ export function initWorkspace(): void {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e as BeforeInstallPromptEvent;
-    installBtnEl?.classList.remove("hidden");
-  });
-
-  installBtnEl?.addEventListener("click", async () => {
-    if (!deferredInstallPrompt) return;
-    await deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    installBtnEl.classList.add("hidden");
+    if (activeView === "settings") renderSettingsPage();
   });
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Service worker registration optional in unsupported contexts
-    });
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   async function enterWorkspace(user: AuthUser): Promise<void> {
@@ -2484,6 +2822,7 @@ export function initWorkspace(): void {
 
     renderAll();
     void refreshHealth();
+    void syncServerByokKeys();
     await refreshCourses();
   }
 
