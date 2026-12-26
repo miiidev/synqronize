@@ -1608,6 +1608,51 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  const fallbackTimetables = new Map<string, Record<string, unknown>>();
+
+  app.get("/api/schedule/timetable", async (req, res, next) => {
+    try {
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const timetable = repo.getUserTimetable
+        ? await repo.getUserTimetable(userId)
+        : fallbackTimetables.get(userId) ?? null;
+
+      res.status(200).json({ timetable: timetable ?? {} });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put("/api/schedule/timetable", async (req, res, next) => {
+    try {
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const raw = req.body?.timetable ?? req.body;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        res.status(400).json({ error: "timetable must be a JSON object." });
+        return;
+      }
+
+      const payload = raw as Record<string, unknown>;
+      const saved = repo.saveUserTimetable
+        ? await repo.saveUserTimetable(userId, payload)
+        : (fallbackTimetables.set(userId, payload), payload);
+
+      res.status(200).json({ timetable: saved });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   const webDistDir = path.resolve(__dirname, "../../web/dist");
   if (fs.existsSync(webDistDir)) {
     app.use(

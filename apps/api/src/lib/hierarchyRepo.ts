@@ -154,6 +154,11 @@ export interface HierarchyRepository {
   ): Promise<"removed" | "last_owner" | "not_found">;
   revokeCourseInvite?(courseId: string, inviteId: string): Promise<boolean>;
   seedSampleCourse?(ownerId: string): Promise<unknown>;
+  getUserTimetable?(userId: string): Promise<Record<string, unknown> | null>;
+  saveUserTimetable?(
+    userId: string,
+    timetable: Record<string, unknown>
+  ): Promise<Record<string, unknown>>;
 }
 
 const ASSIGNMENT_INCLUDE = {
@@ -712,6 +717,26 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
         include: COURSE_TREE_INCLUDE,
       });
       return serializeCourse(created, ownerId);
+    },
+
+    async getUserTimetable(userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { timetable: true },
+      });
+      if (!user || !user.timetable || typeof user.timetable !== "object" || Array.isArray(user.timetable)) {
+        return null;
+      }
+      return user.timetable as Record<string, unknown>;
+    },
+
+    async saveUserTimetable(userId, timetable) {
+      const updated = await prisma.user.update({
+        where: { id: userId },
+        data: { timetable: timetable as unknown as object },
+        select: { timetable: true },
+      });
+      return (updated.timetable as Record<string, unknown>) ?? timetable;
     },
   };
 }

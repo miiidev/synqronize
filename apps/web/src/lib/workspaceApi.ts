@@ -382,6 +382,19 @@ export function checkReportProgress(
   });
 }
 
+export function fetchUserTimetable(): Promise<{ timetable: Record<string, unknown> }> {
+  return requestJson<{ timetable: Record<string, unknown> }>("/api/schedule/timetable");
+}
+
+export function saveUserTimetable(
+  timetable: Record<string, unknown>
+): Promise<{ timetable: Record<string, unknown> }> {
+  return requestJson<{ timetable: Record<string, unknown> }>("/api/schedule/timetable", {
+    method: "PUT",
+    body: JSON.stringify({ timetable }),
+  });
+}
+
 export interface ByokKeyMetadataDto {
   provider: ByokProvider;
   maskedKey: string;

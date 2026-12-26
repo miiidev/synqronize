@@ -1,4 +1,23 @@
 import {
+  addDaysStr,
+  autoScheduleUserTasks,
+  buildScheduledPlanIcs,
+  computeDayFreeBlocks,
+  getMondayOfWeek,
+  loadCachedTimetable,
+  parseLocalDateStr,
+  parseTimetableIcs,
+  SAMPLE_UNI_CLASSES,
+  sanitizeTimetable,
+  saveCachedTimetable,
+  timeToMinutes,
+  toLocalDateStr,
+  WEEKDAY_FULL,
+  WEEKDAY_SHORT,
+  type UserTimetable,
+  type WeekdayIndex,
+} from "../lib/autoSchedule.js";
+import {
   BYOK_PROVIDER_OPTIONS,
   buildByokRequestHeaders,
   clearBrowserByokKey,
@@ -45,6 +64,7 @@ import {
   fetchCurrentUser,
   fetchHealth,
   fetchInvitePreview,
+  fetchUserTimetable,
   getIcsExportUrl,
   listByokKeys,
   parseAssignmentBrief,
@@ -54,6 +74,7 @@ import {
   revokeCourseInvite,
   revokeServerByokKey,
   saveServerByokKey,
+  saveUserTimetable,
   seedSampleWorkspaceApi,
   signInWithEmailApi,
   signOutApi,
@@ -262,6 +283,10 @@ export function initWorkspace(): void {
   let activeModal: ModalMode | null = null;
   let activeView: ActiveView = "home";
   let activeTaskFilter: TaskFilter = "all";
+  let activeScheduleTab: "plan" | "timetable" | "deadlines" = "plan";
+  let userTimetable: UserTimetable = loadCachedTimetable(window.localStorage);
+  let scheduleWeekStart: string = getMondayOfWeek(toLocalDateStr(new Date()));
+  let mobileSelectedDate: string = toLocalDateStr(new Date());
   let studioDraft: StudioDraft | null = null;
   let serverByokKeys: ByokKeyMetadataDto[] = [];
   let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
@@ -1988,23 +2013,682 @@ export function initWorkspace(): void {
     });
   }
 
+  async function syncUserTimetable(): Promise<void> {
+    try {
+      const res = await fetchUserTimetable();
+      if (res.timetable && Object.keys(res.timetable).length > 0) {
+        userTimetable = sanitizeTimetable(res.timetable);
+        saveCachedTimetable(window.localStorage, userTimetable);
+        if (activeView === "schedule") renderScheduleView();
+      }
+    } catch {
+      // keep cached timetable offline
+    }
+  }
+
+  async function persistUserTimetable(next: UserTimetable, toastMsg?: string): Promise<void> {
+    userTimetable = sanitizeTimetable(next);
+    saveCachedTimetable(window.localStorage, userTimetable);
+    if (activeView === "schedule") renderScheduleView();
+    if (toastMsg) showToast(toastMsg);
+    try {
+      await saveUserTimetable(userTimetable as unknown as Record<string, unknown>);
+    } catch {
+      // saved locally; will sync when online
+    }
+  }
+
   function renderScheduleView(): void {
     const manageMembersBtn = document.getElementById("manage-members-btn");
     manageMembersBtn?.classList.add("hidden");
     manageMembersBtn?.classList.remove("inline-flex");
 
-    centerHeaderEl!.innerHTML = `
-      <span class="text-[15px] font-semibold text-[#141413]">Schedule &amp; Conflict Radar</span>
+    const conflictSummary = detectAssignmentConflicts(courses);
+    const conflictCount = conflictSummary.conflicts.length;
+    const todayStr = toLocalDateStr(new Date());
+    const userName = currentUser?.name ?? "";
+
+    const scheduleResult = autoScheduleUserTasks({
+      courses,
+      userName,
+      timetable: userTimetable,
+      today: todayStr,
+    });
+
+    const tabItems: Array<{ key: "plan" | "timetable" | "deadlines"; label: string }> = [
+      { key: "plan", label: "My Weekly Plan" },
+      { key: "timetable", label: "My Timetable" },
+      {
+        key: "deadlines",
+        label: conflictCount > 0 ? `Deadlines · ${conflictCount}` : "Deadlines",
+      },
+    ];
+
+    const segTabsHtml = `
+      <div class="inline-flex items-center gap-0.5 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-0.5">
+        ${tabItems
+          .map(
+            (t) => `
+          <button
+            type="button"
+            data-action="switch-schedule-tab"
+            data-tab="${t.key}"
+            class="rounded-md px-3 py-1 text-[13px] transition-colors ${
+              activeScheduleTab === t.key
+                ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+                : "font-medium text-[#5c5b57] hover:text-[#141413]"
+            }"
+          >
+            ${escapeHtml(t.label)}
+          </button>
+        `
+          )
+          .join("")}
+      </div>
     `;
+
+    centerHeaderEl!.innerHTML = `
+      <div class="flex min-w-0 items-center gap-4">
+        <span class="text-[15px] font-semibold text-[#141413]">Schedule</span>
+        <div class="hidden md:block">${segTabsHtml}</div>
+      </div>
+    `;
+
     if (centerHeaderExtraEl) {
-      centerHeaderExtraEl.innerHTML = `
-        <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-lg border border-[#d6d3cb] bg-[#f1f0ec] px-3 py-1.5 text-[13px] font-semibold text-[#141413] hover:bg-white">
-          Export Full Semester (.ics)
-        </a>
-      `;
+      if (activeScheduleTab === "plan") {
+        centerHeaderExtraEl.innerHTML = `
+          <button type="button" data-action="schedule-export-plan-ics" class="hidden rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] sm:inline-flex">
+            Export Plan (.ics)
+          </button>
+          <button type="button" data-action="schedule-reschedule" class="rounded-md bg-[#141413] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#2f2e2b]">
+            ↻ Re-schedule
+          </button>
+        `;
+      } else if (activeScheduleTab === "timetable") {
+        centerHeaderExtraEl.innerHTML = `
+          <label class="cursor-pointer rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+            <span>Import .ics</span>
+            <input id="timetable-ics-file" type="file" accept=".ics,text/calendar" class="hidden" />
+          </label>
+          <button type="button" data-action="schedule-load-sample-timetable" class="hidden rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] sm:inline-flex">
+            Load Sample Timetable
+          </button>
+        `;
+      } else {
+        centerHeaderExtraEl.innerHTML = `
+          <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+            Export Full Semester (.ics)
+          </a>
+        `;
+      }
     }
 
-    const conflictSummary = detectAssignmentConflicts(courses);
+    const mobileTabsBar = `
+      <div class="mb-4 md:hidden">
+        <div class="grid grid-cols-3 gap-1 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-1">
+          ${tabItems
+            .map(
+              (t) => `
+            <button
+              type="button"
+              data-action="switch-schedule-tab"
+              data-tab="${t.key}"
+              class="rounded-md px-2 py-1.5 text-center text-[12px] ${
+                activeScheduleTab === t.key
+                  ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+                  : "font-medium text-[#5c5b57]"
+              }"
+            >
+              ${escapeHtml(t.label.replace("My ", ""))}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+
+    // =========================================================================
+    // TAB 1: MY WEEKLY PLAN (Desktop 7-day grid + Mobile day pill timeline)
+    // =========================================================================
+    if (activeScheduleTab === "plan") {
+      const courseCodes = Array.from(new Set(courses.map((c) => c.code)));
+      const courseColorMap = buildMemberColorMap(courseCodes);
+
+      const weekDates = Array.from({ length: 7 }, (_, i) => addDaysStr(scheduleWeekStart, i));
+      const weekStartObj = parseLocalDateStr(weekDates[0]);
+      const weekEndObj = parseLocalDateStr(weekDates[6]);
+      const weekLabel = `${weekStartObj.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${weekEndObj.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+
+      // Map due counts per YYYY-MM-DD
+      const dueCountByDate = new Map<string, number>();
+      for (const c of courses) {
+        for (const t of c.topics) {
+          for (const a of t.assignments) {
+            if (a.dueAt && a.status !== "DONE") {
+              const ds = toLocalDateStr(new Date(a.dueAt));
+              dueCountByDate.set(ds, (dueCountByDate.get(ds) ?? 0) + 1);
+            }
+          }
+        }
+      }
+
+      // Keep mobileSelectedDate within visible week
+      if (!weekDates.includes(mobileSelectedDate)) {
+        mobileSelectedDate = weekDates.includes(todayStr) ? todayStr : weekDates[0];
+      }
+
+      const startHour = Math.max(6, Math.floor(timeToMinutes(userTimetable.studyWindow.start) / 60));
+      const endHour = Math.min(23, Math.ceil(timeToMinutes(userTimetable.studyWindow.end) / 60));
+      const totalHoursSpan = Math.max(8, endHour - startHour);
+      const pxPerHour = 44;
+      const gridHeightPx = totalHoursSpan * pxPerHour;
+
+      const hourLinesHtml = Array.from({ length: totalHoursSpan }, (_, idx) => {
+        const h = startHour + idx;
+        if (idx % 2 !== 0) return "";
+        const top = idx * pxPerHour;
+        return `
+          <div class="pointer-events-none absolute inset-x-0 flex items-start" style="top:${top}px">
+            <span class="font-mono-code w-[62px] shrink-0 pr-2 pt-1 text-right text-[12px] text-[#75736d]">${String(h).padStart(2, "0")}:00</span>
+            <div class="flex-1 ${idx > 0 ? "border-t border-[#e8e6e1]/80" : ""}"></div>
+          </div>
+        `;
+      }).join("");
+
+      const desktopColsHtml = weekDates
+        .map((dateStr, dayIdx) => {
+          const dayClasses = userTimetable.classes.filter((c) => c.day === dayIdx);
+          const daySessions = scheduleResult.sessions.filter((s) => s.date === dateStr);
+
+          const classBlocksHtml = dayClasses
+            .map((cls) => {
+              const sMin = timeToMinutes(cls.start);
+              const eMin = timeToMinutes(cls.end);
+              const top = Math.max(0, ((sMin - startHour * 60) / 60) * pxPerHour);
+              const height = Math.max(36, ((eMin - sMin) / 60) * pxPerHour - 4);
+              return `
+                <div
+                  class="absolute inset-x-1.5 overflow-hidden rounded-md border border-[#e8e6e1] bg-[#f1f0ec] px-2 py-1.5"
+                  style="top:${top + 2}px;height:${height}px"
+                  title="${escapeHtml(`${cls.start}–${cls.end} · ${cls.name}`)}"
+                >
+                  <div class="font-mono-code text-[11px] font-medium text-[#75736d]">${escapeHtml(cls.start)}–${escapeHtml(cls.end)}</div>
+                  <div class="truncate text-[12px] font-semibold text-[#5c5b57]">${escapeHtml(cls.name)}</div>
+                  ${height >= 64 ? `<div class="font-mono-code text-[11px] text-[#75736d]">Fixed Class</div>` : ""}
+                </div>
+              `;
+            })
+            .join("");
+
+          const sessionBlocksHtml = daySessions
+            .map((sess) => {
+              const mc = getMemberColor(courseColorMap, sess.courseCode);
+              const top = Math.max(0, ((sess.startMin - startHour * 60) / 60) * pxPerHour);
+              const height = Math.max(40, (sess.durationMin / 60) * pxPerHour - 4);
+              return `
+                <button
+                  type="button"
+                  data-action="select-assignment"
+                  data-id="${escapeHtml(sess.assignmentId)}"
+                  class="absolute inset-x-1.5 overflow-hidden rounded-md px-2 py-1.5 text-left transition-opacity hover:opacity-90"
+                  style="top:${top + 2}px;height:${height}px;background:${mc.bg};border:1px solid ${mc.border};border-left:3px solid ${mc.solid}"
+                  title="${escapeHtml(`${sess.start}–${sess.end} · ${sess.taskTitle} (${sess.courseCode})`)}"
+                >
+                  <div class="font-mono-code text-[11px] font-medium" style="color:${mc.fg}">${escapeHtml(sess.start)}–${escapeHtml(sess.end)}</div>
+                  <div class="truncate text-[12px] font-semibold text-[#141413]">${escapeHtml(sess.taskTitle)}</div>
+                  ${height >= 64 ? `<div class="font-mono-code truncate text-[11px]" style="color:${mc.fg}">${escapeHtml(sess.courseCode)}</div>` : ""}
+                </button>
+              `;
+            })
+            .join("");
+
+          return `
+            <div class="relative border-l border-[#e8e6e1]" style="height:${gridHeightPx}px">
+              ${classBlocksHtml}
+              ${sessionBlocksHtml}
+            </div>
+          `;
+        })
+        .join("");
+
+      const desktopDayHeadersHtml = weekDates
+        .map((dateStr, idx) => {
+          const dNum = parseLocalDateStr(dateStr).getDate();
+          const isToday = dateStr === todayStr;
+          const dueCnt = dueCountByDate.get(dateStr) ?? 0;
+          return `
+            <div class="flex items-center justify-between gap-1 border-l border-[#e8e6e1] px-2.5 py-2.5">
+              <span class="font-mono-code flex items-center gap-1.5 text-[12px] ${isToday ? "font-semibold text-[#141413]" : "font-medium text-[#5c5b57]"}">
+                ${isToday ? `<span class="h-2 w-2 rounded-full bg-[#141413]"></span>` : ""}
+                <span>${WEEKDAY_SHORT[idx]} ${dNum}</span>
+              </span>
+              ${
+                dueCnt > 0
+                  ? `<span class="font-mono-code rounded-full border border-[#f3d0d0] bg-[#fcecec] px-1.5 py-0.5 text-[11px] font-medium text-[#9e2a2b]">${dueCnt} Due</span>`
+                  : ""
+              }
+            </div>
+          `;
+        })
+        .join("");
+
+      // Mobile 7-day pill strip + selected day agenda
+      const mobilePillsHtml = weekDates
+        .map((dateStr, idx) => {
+          const dNum = parseLocalDateStr(dateStr).getDate();
+          const selected = dateStr === mobileSelectedDate;
+          const daySess = scheduleResult.sessions.filter((s) => s.date === dateStr);
+          const dueCnt = dueCountByDate.get(dateStr) ?? 0;
+          const dotColor =
+            dueCnt > 0
+              ? "#9e2a2b"
+              : daySess.length > 0
+                ? getMemberColor(courseColorMap, daySess[0].courseCode).solid
+                : "#d6d3cb";
+          return `
+            <button
+              type="button"
+              data-action="schedule-select-mobile-day"
+              data-date="${dateStr}"
+              class="flex flex-col items-center gap-1 rounded-lg border py-2 text-center ${
+                selected
+                  ? "border-[#141413] bg-[#141413] text-white"
+                  : "border-[#e8e6e1] bg-[#f7f6f3] text-[#141413]"
+              }"
+            >
+              <span class="font-mono-code text-[11px] ${selected ? "text-[#d6d3cb]" : "text-[#75736d]"}">${WEEKDAY_SHORT[idx][0]}</span>
+              <span class="text-[14px] font-semibold">${dNum}</span>
+              <span class="h-1.5 w-1.5 rounded-full" style="background:${selected ? "#ffffff" : dotColor}"></span>
+            </button>
+          `;
+        })
+        .join("");
+
+      const selDayIdx = weekDates.indexOf(mobileSelectedDate);
+      const selDateObj = parseLocalDateStr(mobileSelectedDate);
+      const selDayLabel = `${WEEKDAY_FULL[selDayIdx >= 0 ? selDayIdx : 0]}, ${selDateObj.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+      const selClasses = userTimetable.classes
+        .filter((c) => c.day === selDayIdx)
+        .map((c) => ({
+          kind: "class" as const,
+          startMin: timeToMinutes(c.start),
+          endMin: timeToMinutes(c.end),
+          start: c.start,
+          end: c.end,
+          title: c.name,
+          sub: c.venue ?? "Fixed Class",
+        }));
+      const selSessions = scheduleResult.sessions
+        .filter((s) => s.date === mobileSelectedDate)
+        .map((s) => ({
+          kind: "session" as const,
+          startMin: s.startMin,
+          endMin: s.endMin,
+          start: s.start,
+          end: s.end,
+          title: s.taskTitle,
+          sub: `${s.assignmentTitle} · Tap to open →`,
+          courseCode: s.courseCode,
+          assignmentId: s.assignmentId,
+        }));
+      const selFree = computeDayFreeBlocks({
+        date: mobileSelectedDate,
+        timetable: userTimetable,
+        today: mobileSelectedDate,
+        nowTime: userTimetable.studyWindow.start,
+        reserved: selSessions.map((s) => ({
+          date: mobileSelectedDate,
+          startMin: s.startMin,
+          endMin: s.endMin,
+        })),
+      }).map((f) => ({
+        kind: "free" as const,
+        startMin: f.startMin,
+        endMin: f.endMin,
+        start: f.start,
+        end: f.end,
+        hours: Math.round((f.durationMin / 60) * 10) / 10,
+      }));
+
+      const mobileAgendaItems = [...selClasses, ...selSessions, ...selFree].sort(
+        (a, b) => a.startMin - b.startMin
+      );
+      const mobileAgendaHtml =
+        mobileAgendaItems.length === 0
+          ? `<div class="rounded-lg border border-dashed border-[#e8e6e1] bg-[#f7f6f3] p-6 text-center text-[13px] text-[#75736d]">No classes or tasks scheduled on this day.</div>`
+          : mobileAgendaItems
+              .map((item) => {
+                if (item.kind === "free") {
+                  return `
+                    <div class="flex items-center justify-between rounded-lg border border-dashed border-[#d6d3cb] bg-white px-3.5 py-2.5 font-mono-code text-[12px] text-[#75736d]">
+                      <span>${escapeHtml(item.start)} – ${escapeHtml(item.end)}</span>
+                      <span>${item.hours}h free window</span>
+                    </div>
+                  `;
+                }
+                if (item.kind === "class") {
+                  return `
+                    <div class="space-y-1 rounded-lg border border-[#e8e6e1] bg-[#f1f0ec] px-3.5 py-3">
+                      <div class="flex items-center justify-between font-mono-code text-[12px] text-[#75736d]">
+                        <span>${escapeHtml(item.start)} – ${escapeHtml(item.end)}</span>
+                        <span>Fixed Class</span>
+                      </div>
+                      <div class="text-[14px] font-semibold text-[#5c5b57]">${escapeHtml(item.title)}</div>
+                      <div class="text-[13px] text-[#75736d]">${escapeHtml(item.sub)}</div>
+                    </div>
+                  `;
+                }
+                const mc = getMemberColor(courseColorMap, item.courseCode);
+                return `
+                  <button
+                    type="button"
+                    data-action="select-assignment"
+                    data-id="${escapeHtml(item.assignmentId)}"
+                    class="block w-full space-y-1 rounded-lg px-3.5 py-3 text-left"
+                    style="background:${mc.bg};border:1px solid ${mc.border};border-left:4px solid ${mc.solid}"
+                  >
+                    <div class="flex items-center justify-between font-mono-code text-[12px] font-medium" style="color:${mc.fg}">
+                      <span>${escapeHtml(item.start)} – ${escapeHtml(item.end)}</span>
+                      <span>${escapeHtml(item.courseCode)} · Auto</span>
+                    </div>
+                    <div class="text-[14px] font-semibold text-[#141413]">${escapeHtml(item.title)}</div>
+                    <div class="text-[13px] text-[#5c5b57]">${escapeHtml(item.sub)}</div>
+                  </button>
+                `;
+              })
+              .join("");
+
+      const legendHtml = courseCodes
+        .slice(0, 5)
+        .map((code) => {
+          const mc = getMemberColor(courseColorMap, code);
+          return `
+            <span class="inline-flex items-center gap-1.5 text-[12px] text-[#5c5b57]">
+              <span class="h-2.5 w-2.5 rounded-xs" style="background:${mc.solid}"></span>
+              <span>${escapeHtml(code)}</span>
+            </span>
+          `;
+        })
+        .join("");
+
+      const statusBadgeHtml =
+        scheduleResult.unscheduledTasks.length > 0
+          ? `<span class="font-mono-code rounded-full border border-[#efe0b8] bg-[#fbf4e2] px-3 py-1 text-[12px] font-medium text-[#8a5a00]">${scheduleResult.totalUnscheduledHours}h couldn't fit — raise daily cap</span>`
+          : scheduleResult.totalScheduledHours > 0
+            ? `<span class="font-mono-code rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-3 py-1 text-[12px] font-medium text-[#245b35]">All ${scheduleResult.totalScheduledHours}h fit before deadlines ✓</span>`
+            : `<button type="button" data-action="switch-schedule-tab" data-tab="timetable" class="font-mono-code rounded-full border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-1 text-[12px] font-medium text-[#5c5b57] hover:text-[#141413]">Add your weekly classes in My Timetable →</button>`;
+
+      centerBodyEl!.innerHTML = `
+        <div class="mx-auto max-w-[1120px] space-y-5 px-5 py-6 sm:px-9 sm:py-7">
+          ${mobileTabsBar}
+
+          <!-- Editorial Header -->
+          <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#e8e6e1] pb-4">
+            <div class="space-y-1">
+              <h1 class="font-display text-[28px] leading-tight text-[#141413] sm:text-[30px]">My Weekly Plan</h1>
+              <p class="text-[13px] text-[#5c5b57]">Your assigned sprint tasks auto-placed into free gaps around your weekly classes.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="font-mono-code text-[12px] text-[#5c5b57]">${scheduleResult.totalScheduledHours}h scheduled · Cap ${userTimetable.maxHoursPerDay}h/day</span>
+              <div class="inline-flex items-center gap-2 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5">
+                <button type="button" data-action="schedule-prev-week" aria-label="Previous week" class="px-1 text-[13px] text-[#5c5b57] hover:text-[#141413]">←</button>
+                <button type="button" data-action="schedule-today-week" class="font-mono-code text-[12px] font-medium text-[#141413] hover:underline">${escapeHtml(weekLabel)}</button>
+                <button type="button" data-action="schedule-next-week" aria-label="Next week" class="px-1 text-[13px] text-[#5c5b57] hover:text-[#141413]">→</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop 7-Day Time-Block Grid -->
+          <div class="hidden overflow-hidden rounded-lg border border-[#e8e6e1] bg-white lg:block">
+            <div class="grid grid-cols-[62px_repeat(7,minmax(0,1fr))] border-b border-[#e8e6e1] bg-[#f7f6f3]">
+              <div class="font-mono-code flex items-center justify-center text-[11px] font-medium text-[#75736d]">TIME</div>
+              ${desktopDayHeadersHtml}
+            </div>
+            <div class="relative">
+              ${hourLinesHtml}
+              <div class="grid grid-cols-[62px_repeat(7,minmax(0,1fr))]">
+                <div style="height:${gridHeightPx}px"></div>
+                ${desktopColsHtml}
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile 7-Day Pill Strip + Vertical Day Timeline -->
+          <div class="space-y-4 lg:hidden">
+            <div class="grid grid-cols-7 gap-1.5">${mobilePillsHtml}</div>
+            <div class="flex items-center justify-between border-b border-[#e8e6e1] pb-2">
+              <span class="text-[15px] font-semibold text-[#141413]">${escapeHtml(selDayLabel)}</span>
+              <span class="font-mono-code text-[12px] text-[#5c5b57]">${selSessions.length} task${selSessions.length === 1 ? "" : "s"} · ${selClasses.length} class${selClasses.length === 1 ? "" : "es"}</span>
+            </div>
+            <div class="space-y-2.5">${mobileAgendaHtml}</div>
+          </div>
+
+          <!-- Bottom Legend & Capacity Status -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="inline-flex items-center gap-1.5 text-[12px] text-[#5c5b57]">
+                <span class="h-2.5 w-2.5 rounded-xs bg-[#d6d3cb]"></span>
+                <span>Fixed Class</span>
+              </span>
+              ${legendHtml}
+            </div>
+            ${statusBadgeHtml}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // =========================================================================
+    // TAB 2: MY TIMETABLE & FREE WINDOWS
+    // =========================================================================
+    if (activeScheduleTab === "timetable") {
+      const sortedClasses = [...userTimetable.classes].sort((a, b) =>
+        a.day === b.day ? a.start.localeCompare(b.start) : a.day - b.day
+      );
+
+      const classesListHtml =
+        sortedClasses.length === 0
+          ? `<div class="rounded-lg border border-dashed border-[#d6d3cb] bg-[#f7f6f3] p-6 text-center text-[13px] text-[#5c5b57]">
+              <p class="font-medium text-[#141413]">No weekly classes added yet</p>
+              <p class="mt-1">Add your recurring lectures below, import a university .ics file, or load a sample timetable.</p>
+              <button type="button" data-action="schedule-load-sample-timetable" class="mt-3 rounded-md border border-[#e8e6e1] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb]">
+                Load Sample Timetable
+              </button>
+            </div>`
+          : sortedClasses
+              .map(
+                (cls) => `
+              <div class="flex items-center justify-between gap-3 border-b border-[#e8e6e1] py-3.5">
+                <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                  <div class="font-mono-code w-36 shrink-0 text-[12px]">
+                    <span class="font-semibold text-[#141413]">${WEEKDAY_SHORT[cls.day]}</span>
+                    <span class="ml-2 text-[#5c5b57]">${escapeHtml(cls.start)}–${escapeHtml(cls.end)}</span>
+                  </div>
+                  <span class="min-w-0 truncate text-[14px] font-medium text-[#141413]">${escapeHtml(cls.name)}</span>
+                </div>
+                <div class="flex shrink-0 items-center gap-3">
+                  ${cls.venue ? `<span class="font-mono-code hidden text-[12px] text-[#75736d] sm:inline">${escapeHtml(cls.venue)}</span>` : ""}
+                  <button type="button" data-action="schedule-delete-class" data-class-id="${escapeHtml(cls.id)}" aria-label="Remove class" class="text-[16px] text-[#75736d] hover:text-[#9e2a2b]">×</button>
+                </div>
+              </div>
+            `
+              )
+              .join("");
+
+      const spareHours = Math.max(
+        0,
+        Math.round((scheduleResult.weeklyFreeHours - scheduleResult.totalScheduledHours) * 10) / 10
+      );
+      const usedPct =
+        scheduleResult.weeklyFreeHours > 0
+          ? Math.min(100, Math.round((scheduleResult.totalScheduledHours / scheduleResult.weeklyFreeHours) * 100))
+          : 0;
+
+      centerBodyEl!.innerHTML = `
+        <div class="mx-auto max-w-[1120px] space-y-6 px-5 py-6 sm:px-9 sm:py-8">
+          ${mobileTabsBar}
+
+          <div class="border-b border-[#e8e6e1] pb-4">
+            <h1 class="font-display text-[28px] leading-tight text-[#141413] sm:text-[30px]">My Weekly Timetable</h1>
+            <p class="mt-1 text-[14px] text-[#5c5b57]">Add your recurring lectures or import a university .ics file. Synqronize schedules your tasks strictly around these blocks.</p>
+          </div>
+
+          <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <!-- Left 68%: Fixed Weekly Classes + Add Class Form -->
+            <div class="min-w-0 space-y-6">
+              <div>
+                <div class="flex items-center justify-between border-b border-[#e8e6e1] pb-2.5 font-mono-code text-[12px]">
+                  <span class="font-semibold tracking-wider text-[#75736d]">FIXED WEEKLY CLASSES · ${sortedClasses.length}</span>
+                  <span class="text-[#5c5b57]">${scheduleResult.weeklyBlockedHours}h / week blocked</span>
+                </div>
+                <div>${classesListHtml}</div>
+              </div>
+
+              <form id="timetable-add-class-form" class="space-y-3 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-5">
+                <h2 class="text-[14px] font-semibold text-[#141413]">Add Weekly Class or Busy Block</h2>
+                <div class="flex flex-wrap gap-2">
+                  <select name="day" class="font-mono-code rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[12px] text-[#141413] focus:border-[#141413] focus:outline-none">
+                    ${WEEKDAY_SHORT.map((d, i) => `<option value="${i}">${d}</option>`).join("")}
+                  </select>
+                  <input name="start" type="time" value="09:00" required class="font-mono-code rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[12px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                  <input name="end" type="time" value="11:00" required class="font-mono-code rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[12px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                  <input name="name" required maxlength="100" placeholder="Class or commitment name…" class="min-w-[160px] flex-1 rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                  <input name="venue" maxlength="60" placeholder="Room (optional)" class="w-32 rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                  <button type="submit" class="rounded-md bg-[#141413] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#2f2e2b]">+ Add</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Right 32% Inspector: Study Window & Capacity -->
+            <aside class="min-w-0 space-y-5 lg:border-l lg:border-[#e8e6e1] lg:pl-7">
+              <div class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">STUDY WINDOW &amp; RULES</div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-[13px]">
+                  <span class="font-medium text-[#5c5b57]">Start Hour</span>
+                  <input id="timetable-win-start" type="time" value="${escapeHtml(userTimetable.studyWindow.start)}" class="font-mono-code mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                </label>
+                <label class="block text-[13px]">
+                  <span class="font-medium text-[#5c5b57]">End Hour</span>
+                  <input id="timetable-win-end" type="time" value="${escapeHtml(userTimetable.studyWindow.end)}" class="font-mono-code mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                </label>
+              </div>
+
+              <div class="space-y-2">
+                <div class="text-[13px] font-medium text-[#5c5b57]">Daily Study Cap</div>
+                <div class="grid grid-cols-4 gap-1 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-1">
+                  ${[2, 3, 4, 6]
+                    .map(
+                      (h) => `
+                    <button type="button" data-action="schedule-set-cap" data-hours="${h}" class="font-mono-code rounded-md py-1.5 text-[12px] ${
+                      userTimetable.maxHoursPerDay === h
+                        ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+                        : "font-medium text-[#5c5b57] hover:text-[#141413]"
+                    }">${h}h</button>
+                  `
+                    )
+                    .join("")}
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="text-[13px] font-medium text-[#5c5b57]">Break Between Sessions</div>
+                <div class="grid grid-cols-4 gap-1 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-1">
+                  ${[0, 10, 15, 30]
+                    .map(
+                      (m) => `
+                    <button type="button" data-action="schedule-set-break" data-minutes="${m}" class="font-mono-code rounded-md py-1.5 text-[12px] ${
+                      userTimetable.breakMinutes === m
+                        ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+                        : "font-medium text-[#5c5b57] hover:text-[#141413]"
+                    }">${m}m</button>
+                  `
+                    )
+                    .join("")}
+                </div>
+              </div>
+
+              <div class="space-y-2.5 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-4">
+                <div class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">WEEKLY FREE CAPACITY</div>
+                <div class="text-[18px] font-semibold text-[#141413]">${scheduleResult.weeklyFreeHours}h free this week</div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#e8e6e1]">
+                  <div class="h-full rounded-full bg-[#245b35]" style="width:${usedPct}%"></div>
+                </div>
+                <div class="font-mono-code text-[12px] text-[#245b35]">${scheduleResult.totalScheduledHours}h assigned · ${spareHours}h spare buffer</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      `;
+
+      // Wire timetable forms & inputs
+      document.getElementById("timetable-add-class-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const form = e.currentTarget as HTMLFormElement;
+        const fd = new FormData(form);
+        const day = Number(fd.get("day") ?? 0) as WeekdayIndex;
+        const start = String(fd.get("start") ?? "").trim();
+        const end = String(fd.get("end") ?? "").trim();
+        const name = String(fd.get("name") ?? "").trim();
+        const venue = String(fd.get("venue") ?? "").trim() || undefined;
+        if (!name || !start || !end || timeToMinutes(end) <= timeToMinutes(start)) {
+          showToast("End time must be after start time.", "error");
+          return;
+        }
+        const next: UserTimetable = {
+          ...userTimetable,
+          classes: [
+            ...userTimetable.classes,
+            { id: `cls-${Date.now().toString(36)}`, day, start, end, name, venue },
+          ],
+        };
+        void persistUserTimetable(next, "Class added to timetable");
+      });
+
+      const wireWindowChange = () => {
+        const startEl = document.getElementById("timetable-win-start") as HTMLInputElement | null;
+        const endEl = document.getElementById("timetable-win-end") as HTMLInputElement | null;
+        if (!startEl?.value || !endEl?.value) return;
+        if (timeToMinutes(endEl.value) <= timeToMinutes(startEl.value)) {
+          showToast("Study window end must be after start.", "error");
+          return;
+        }
+        void persistUserTimetable({
+          ...userTimetable,
+          studyWindow: { start: startEl.value, end: endEl.value },
+        });
+      };
+      document.getElementById("timetable-win-start")?.addEventListener("change", wireWindowChange);
+      document.getElementById("timetable-win-end")?.addEventListener("change", wireWindowChange);
+
+      const icsInput = document.getElementById("timetable-ics-file") as HTMLInputElement | null;
+      icsInput?.addEventListener("change", async () => {
+        const file = icsInput.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const parsed = parseTimetableIcs(text);
+          if (parsed.length === 0) {
+            showToast("No timed weekly classes found in that .ics file.", "error");
+            return;
+          }
+          void persistUserTimetable(
+            { ...userTimetable, classes: [...userTimetable.classes, ...parsed] },
+            `Imported ${parsed.length} weekly class slot(s)`
+          );
+        } catch {
+          showToast("Could not read .ics file.", "error");
+        }
+      });
+
+      return;
+    }
+
+    // =========================================================================
+    // TAB 3: DEADLINES & CONFLICTS (Existing Conflict Radar)
+    // =========================================================================
     const upcoming = courses
       .flatMap((course) =>
         course.topics.flatMap((t) =>
@@ -2016,11 +2700,11 @@ export function initWorkspace(): void {
       .sort((a, b) => new Date(a.assignment.dueAt!).getTime() - new Date(b.assignment.dueAt!).getTime());
 
     const conflictBanner =
-      conflictSummary.conflicts.length > 0
+      conflictCount > 0
         ? `
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f3d0d0] bg-[#fcecec] px-5 py-4">
             <div>
-              <h2 class="text-[14px] font-semibold text-[#9e2a2b]">${conflictSummary.conflicts.length} Deadline Collision${conflictSummary.conflicts.length === 1 ? "" : "s"} Detected</h2>
+              <h2 class="text-[14px] font-semibold text-[#9e2a2b]">${conflictCount} Deadline Collision${conflictCount === 1 ? "" : "s"} Detected</h2>
               <p class="mt-0.5 text-[13px] text-[#5c5b57]">Multiple assignments fall within 2 hours of each other. Consider shifting one due date.</p>
             </div>
             <span class="font-mono-code rounded-full border border-[#f3d0d0] bg-white px-3 py-0.5 text-[12px] font-medium text-[#9e2a2b]">Action Recommended</span>
@@ -2086,14 +2770,15 @@ export function initWorkspace(): void {
             .join("");
 
     centerBodyEl!.innerHTML = `
-      <div class="mx-auto max-w-[860px] space-y-7 px-6 py-9 sm:px-10">
+      <div class="mx-auto max-w-[860px] space-y-7 px-5 py-6 sm:px-10 sm:py-9">
+        ${mobileTabsBar}
         <div class="space-y-1.5">
           <h1 class="font-display text-[32px] leading-tight text-[#141413]">Upcoming Deadlines</h1>
           <p class="text-[14px] text-[#5c5b57]">Automatic collision detection across all your group projects.</p>
         </div>
         ${conflictBanner}
         <div>
-          <div class="font-mono-code border-b border-[#e8e6e1] pb-3 text-[12px] font-semibold tracking-wider text-[#75736d]">CHRONOLOGICAL SCHEDULE · ${upcoming.length} PROJECTS</div>
+          <div class="font-mono-code border-b border-[#e8e6e1] pb-3 text-[12px] font-semibold tracking-wider text-[#75736d]">UPCOMING DEADLINES · ${upcoming.length} PROJECTS</div>
           ${cardsHtml}
         </div>
       </div>
@@ -2834,6 +3519,69 @@ export function initWorkspace(): void {
       activeView = "schedule";
       persistState({ ...state, activeMobilePane: "workspace" });
       renderAll();
+    } else if (action === "switch-schedule-tab" && target.dataset.tab) {
+      const nextTab = target.dataset.tab as "plan" | "timetable" | "deadlines";
+      activeScheduleTab = nextTab;
+      renderScheduleView();
+    } else if (action === "schedule-prev-week") {
+      scheduleWeekStart = addDaysStr(scheduleWeekStart, -7);
+      renderScheduleView();
+    } else if (action === "schedule-next-week") {
+      scheduleWeekStart = addDaysStr(scheduleWeekStart, 7);
+      renderScheduleView();
+    } else if (action === "schedule-today-week") {
+      const today = toLocalDateStr(new Date());
+      scheduleWeekStart = getMondayOfWeek(today);
+      mobileSelectedDate = today;
+      renderScheduleView();
+    } else if (action === "schedule-select-mobile-day" && target.dataset.date) {
+      mobileSelectedDate = target.dataset.date;
+      renderScheduleView();
+    } else if (action === "schedule-reschedule") {
+      renderScheduleView();
+      showToast("Weekly study plan refreshed around your free slots");
+    } else if (action === "schedule-export-plan-ics") {
+      const plan = autoScheduleUserTasks({
+        courses,
+        userName: currentUser?.name ?? "",
+        timetable: userTimetable,
+      });
+      if (plan.sessions.length === 0) {
+        showToast("No scheduled study sessions to export yet.", "error");
+      } else {
+        const ics = buildScheduledPlanIcs(plan.sessions);
+        const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "synqronize-weekly-plan.ics";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Exported ${plan.sessions.length} study session(s) to .ics`);
+      }
+    } else if (action === "schedule-load-sample-timetable") {
+      void persistUserTimetable(
+        { ...userTimetable, classes: [...SAMPLE_UNI_CLASSES] },
+        "Loaded sample university timetable"
+      );
+    } else if (action === "schedule-delete-class" && target.dataset.classId) {
+      const cid = target.dataset.classId;
+      void persistUserTimetable(
+        { ...userTimetable, classes: userTimetable.classes.filter((c) => c.id !== cid) },
+        "Removed class from timetable"
+      );
+    } else if (action === "schedule-set-cap" && target.dataset.hours) {
+      const hrs = Number(target.dataset.hours);
+      if (Number.isFinite(hrs)) {
+        void persistUserTimetable({ ...userTimetable, maxHoursPerDay: hrs });
+      }
+    } else if (action === "schedule-set-break" && target.dataset.minutes) {
+      const mins = Number(target.dataset.minutes);
+      if (Number.isFinite(mins)) {
+        void persistUserTimetable({ ...userTimetable, breakMinutes: mins });
+      }
     } else if (action === "open-settings") {
       activeView = activeView === "settings" ? "home" : "settings";
       persistState({ ...state, activeMobilePane: "workspace" });
@@ -3463,6 +4211,7 @@ export function initWorkspace(): void {
     renderAll();
     void refreshHealth();
     void syncServerByokKeys();
+    void syncUserTimetable();
     await refreshCourses();
   }
 
