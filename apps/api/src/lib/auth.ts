@@ -39,6 +39,7 @@ export interface NeonAuthService {
     origin?: string;
   }): Promise<NeonAuthIdentity>;
   verifyNeonJwt(jwt: string): Promise<NeonAuthIdentity>;
+  verifySessionVerifier?(verifier: string, origin?: string): Promise<NeonAuthIdentity>;
 }
 
 export class AuthServiceError extends Error {
@@ -313,7 +314,73 @@ export function createNeonAuthService(
         throw new AuthServiceError("Invalid or expired auth token", 401);
       }
     },
+
+    async verifySessionVerifier(verifier: string, origin?: string) {
+      const res = await fetch(
+        `${cleanBase}/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`,
+        {
+          method: "GET",
+          headers: {
+            Origin: origin || "https://synqronize-58ae5e317e4c.herokuapp.com",
+          },
+        }
+      );
+      if (!res.ok) {
+        throw new AuthServiceError(
+          "Could not verify Google sign-in session. Please try again.",
+          401
+        );
+      }
+      const headerJwt = res.headers.get("set-auth-jwt");
+      if (headerJwt) {
+        return this.verifyNeonJwt(headerJwt);
+      }
+      const data = (await res.json().catch(() => null)) as {
+        user?: { id?: string; email?: string; name?: string };
+      } | null;
+      if (!data?.user?.email) {
+        throw new AuthServiceError(
+          "Could not verify Google sign-in session. Please try again.",
+          401
+        );
+      }
+      const email = data.user.email.trim().toLowerCase();
+      const name = data.user.name?.trim() || email.split("@")[0] || "Student";
+      return {
+        id: data.user.id ?? email,
+        email,
+        name,
+      };
+    },
   };
+}
+
+export async function verifyNeonSessionToken(
+  prisma: PrismaClient,
+  sessionToken: string
+): Promise<NeonAuthIdentity | null> {
+  if (!sessionToken || typeof sessionToken !== "string") return null;
+  try {
+    const rows = await prisma.$queryRaw<
+      Array<{ id: string; email: string; name: string | null }>
+    >`
+      SELECT u.id, u.email, u.name
+      FROM neon_auth."session" s
+      JOIN neon_auth."user" u ON u.id = s."userId"
+      WHERE s.token = ${sessionToken} AND s."expiresAt" > NOW()
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row?.email) return null;
+    const email = row.email.trim().toLowerCase();
+    return {
+      id: row.id,
+      email,
+      name: row.name?.trim() || email.split("@")[0] || "Student",
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function syncAuthenticatedUser(

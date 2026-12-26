@@ -2384,24 +2384,72 @@ export function initWorkspace(): void {
       // fallback handled on click
     }
 
-    if (params.get("auth") === "neon" && neonAuthBaseUrl) {
-      try {
-        const tokenRes = await fetch(`${neonAuthBaseUrl}/token`, {
-          credentials: "include",
-        });
-        if (tokenRes.ok) {
-          const tokenData = (await tokenRes.json()) as { token?: string };
-          if (tokenData.token) {
-            await exchangeNeonTokenApi(tokenData.token);
-          }
-        }
-      } catch {
-        // fall through to /api/auth/me check
-      }
+    const verifier = params.get("neon_auth_session_verifier");
+    const isNeonCallback = params.get("auth") === "neon" || Boolean(verifier);
+
+    if (params.has("auth") || params.has("neon_auth_session_verifier") || params.has("invite")) {
+      window.history.replaceState({}, "", window.location.pathname);
     }
 
-    if (params.has("auth") || params.has("invite")) {
-      window.history.replaceState({}, "", window.location.pathname);
+    if (isNeonCallback && neonAuthBaseUrl) {
+      let authErrorMsg: string | null = null;
+      try {
+        const sessionUrl = verifier
+          ? `${neonAuthBaseUrl}/get-session?neon_auth_session_verifier=${encodeURIComponent(verifier)}`
+          : `${neonAuthBaseUrl}/get-session`;
+        const sessionRes = await fetch(sessionUrl, {
+          credentials: "include",
+        });
+
+        let jwt = sessionRes.headers.get("set-auth-jwt") ?? undefined;
+        let sessionToken: string | undefined;
+
+        if (sessionRes.ok) {
+          const sessionData = (await sessionRes.json().catch(() => null)) as {
+            session?: { token?: string };
+          } | null;
+          if (sessionData?.session?.token) {
+            sessionToken = sessionData.session.token;
+          }
+        }
+
+        if (!jwt && !sessionToken) {
+          const tokenRes = await fetch(`${neonAuthBaseUrl}/token`, {
+            credentials: "include",
+          });
+          if (tokenRes.ok) {
+            const tokenData = (await tokenRes.json().catch(() => null)) as {
+              token?: string;
+            } | null;
+            if (tokenData?.token) {
+              jwt = tokenData.token;
+            }
+          }
+        }
+
+        if (jwt || sessionToken || verifier) {
+          await exchangeNeonTokenApi({
+            jwt,
+            sessionToken,
+            verifier: verifier ?? undefined,
+          });
+        } else {
+          authErrorMsg = "Could not complete Google sign-in. Please try again.";
+        }
+      } catch (err) {
+        authErrorMsg =
+          err instanceof Error
+            ? err.message
+            : "Could not complete Google sign-in. Please try again.";
+      }
+
+      if (authErrorMsg) {
+        const errEl = document.getElementById("auth-error");
+        if (errEl) {
+          errEl.textContent = authErrorMsg;
+          errEl.classList.remove("hidden");
+        }
+      }
     }
 
     try {

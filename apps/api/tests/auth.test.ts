@@ -337,4 +337,35 @@ describe("auth helpers & session enforcement", () => {
     const delByMember = await agentB.delete(`/api/courses/${courseId}`);
     expect(delByMember.status).toBe(403);
   });
+
+  it("exchanges both Neon JWT and Neon sessionToken via /api/auth/exchange", async () => {
+    const { repo, syncUser } = createAuthTestRepo();
+    const app = createApp({
+      repo,
+      authService: createMockAuthService(),
+      syncUser,
+      verifySessionToken: async (tok) =>
+        tok === "valid-neon-session"
+          ? { id: "neon-s1", email: "session@uni.edu", name: "Session User" }
+          : null,
+      requireAuth: true,
+    });
+
+    const jwtRes = await request(app)
+      .post("/api/auth/exchange")
+      .send({ jwt: "mock-jwt" });
+    expect(jwtRes.status).toBe(200);
+    expect(jwtRes.body.user.email).toBe("google@uni.edu");
+
+    const sessRes = await request(app)
+      .post("/api/auth/exchange")
+      .send({ sessionToken: "valid-neon-session" });
+    expect(sessRes.status).toBe(200);
+    expect(sessRes.body.user.email).toBe("session@uni.edu");
+
+    const badRes = await request(app)
+      .post("/api/auth/exchange")
+      .send({ sessionToken: "invalid-token" });
+    expect(badRes.status).toBe(401);
+  });
 });

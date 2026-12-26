@@ -54,8 +54,10 @@ import {
   SESSION_COOKIE_NAME,
   signSessionToken,
   syncAuthenticatedUser,
+  verifyNeonSessionToken,
   verifySessionToken,
   type AuthUser,
+  type NeonAuthIdentity,
   type NeonAuthService,
 } from "./lib/auth.js";
 import { checkDbConnection, prisma } from "./lib/prisma.js";
@@ -73,6 +75,7 @@ export interface AppDeps {
   byokPing?: ByokPingFn;
   authService?: NeonAuthService;
   syncUser?: (input: { email: string; name: string }) => Promise<AuthUser>;
+  verifySessionToken?: (sessionToken: string) => Promise<NeonAuthIdentity | null>;
   requireAuth?: boolean;
 }
 
@@ -127,6 +130,11 @@ export function createApp(deps: AppDeps = {}): Express {
   const aiGeneratorFactory = deps.aiGeneratorFactory ?? createVercelAiGenerator;
   const authService = deps.authService ?? createNeonAuthService();
   const requireAuth = deps.requireAuth ?? process.env.VITEST !== "true";
+  const verifyNeonSession =
+    deps.verifySessionToken ??
+    (process.env.DATABASE_URL
+      ? (tok: string) => verifyNeonSessionToken(prisma, tok)
+      : async () => null);
   const syncUser =
     deps.syncUser ??
     (process.env.DATABASE_URL
@@ -267,12 +275,51 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/auth/exchange", async (req, res, next) => {
     try {
-      const jwt = typeof req.body?.token === "string" ? req.body.token.trim() : "";
-      if (!jwt) {
-        res.status(400).json({ error: "Auth token is required." });
+      const jwt =
+        typeof req.body?.jwt === "string" && req.body.jwt.trim()
+          ? req.body.jwt.trim()
+          : typeof req.body?.token === "string"
+            ? req.body.token.trim()
+            : "";
+      const sessionToken =
+        typeof req.body?.sessionToken === "string" ? req.body.sessionToken.trim() : "";
+      const verifier =
+        typeof req.body?.verifier === "string" ? req.body.verifier.trim() : "";
+
+      if (!jwt && !sessionToken && !verifier) {
+        res.status(400).json({ error: "Auth token or session verifier is required." });
         return;
       }
-      const identity = await authService.verifyNeonJwt(jwt);
+
+      let identity: NeonAuthIdentity | null = null;
+      if (jwt) {
+        try {
+          identity = await authService.verifyNeonJwt(jwt);
+        } catch {
+          identity = null;
+        }
+      }
+      if (!identity && sessionToken) {
+        identity = await verifyNeonSession(sessionToken);
+      }
+      if (!identity && verifier && authService.verifySessionVerifier) {
+        try {
+          identity = await authService.verifySessionVerifier(
+            verifier,
+            getRequestOrigin(req)
+          );
+        } catch {
+          identity = null;
+        }
+      }
+
+      if (!identity) {
+        res.status(401).json({
+          error: "Could not verify Google sign-in session. Please try again.",
+        });
+        return;
+      }
+
       const user = await syncUser({ email: identity.email, name: identity.name });
       const token = signSessionToken(user);
       res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));

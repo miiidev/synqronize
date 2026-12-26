@@ -393,10 +393,14 @@ export function signUpWithEmailApi(input: {
   });
 }
 
-export function exchangeNeonTokenApi(token: string): Promise<{ user: AuthUser }> {
+export function exchangeNeonTokenApi(input: {
+  jwt?: string;
+  sessionToken?: string;
+  verifier?: string;
+}): Promise<{ user: AuthUser }> {
   return requestJson<{ user: AuthUser }>("/api/auth/exchange", {
     method: "POST",
-    body: JSON.stringify({ token }),
+    body: JSON.stringify(input),
   });
 }
 
