@@ -319,6 +319,7 @@ export function initWorkspace(): void {
   let activeModal: ModalMode | null = null;
   let activeView: ActiveView = "home";
   let activeTaskFilter: TaskFilter = "all";
+  let activeMobileWorkspaceTab: "tasks" | "report" | "rubric" | "team" = "tasks";
   let activeScheduleTab: "plan" | "timetable" | "deadlines" = "plan";
   let userTimetable: UserTimetable = loadCachedTimetable(window.localStorage);
   let scheduleWeekStart: string = getMondayOfWeek(toLocalDateStr(new Date()));
@@ -874,16 +875,20 @@ function startProgressiveLoader(
     }
 
     document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((btn) => {
-      const target = btn.dataset.mobilePane as MobilePane;
+      const target = btn.dataset.mobilePane ?? "";
       const active =
         target === "schedule"
           ? state.activeMobilePane !== "hierarchy" && activeView === "schedule"
-          : target === "workspace"
-            ? state.activeMobilePane !== "hierarchy" && activeView !== "schedule"
-            : state.activeMobilePane === "hierarchy";
+          : target === "settings"
+            ? state.activeMobilePane !== "hierarchy" && activeView === "settings"
+            : target === "workspace"
+              ? state.activeMobilePane !== "hierarchy" &&
+                activeView !== "schedule" &&
+                activeView !== "settings"
+              : state.activeMobilePane === "hierarchy";
       btn.className = active
-        ? "flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-semibold text-[#141413]"
-        : "flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-medium text-[#5c5b57]";
+        ? "flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-[#141413]"
+        : "flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-[#52514d]";
     });
 
     const toggleLeftBtn = document.getElementById("toggle-left-pane");
@@ -961,10 +966,10 @@ function startProgressiveLoader(
                         : `<span class="font-mono-code shrink-0 text-[12px] font-medium text-[#52514d]">${assignment.weightPct}%</span>`;
 
                   return `
-                    <div class="group flex items-center justify-between gap-2 rounded-md px-2.5 py-2 ${
+                    <div class="group flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
                       isSelected
-                        ? "bg-[#eceae4] font-semibold text-[#141413]"
-                        : "text-[#3f3e3a] hover:bg-[#eceae4]/60 hover:text-[#141413]"
+                        ? "border-[#d6d3cb] bg-white font-semibold text-[#141413]"
+                        : "border-transparent bg-transparent text-[#3f3e3a] hover:border-[#e8e6e1] hover:bg-white/80 hover:text-[#141413]"
                     }">
                       <button
                         type="button"
@@ -983,7 +988,7 @@ function startProgressiveLoader(
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
-                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#52514d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
+                          class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#52514d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
                         >${ICON_TRASH}</button>
                       </div>
                     </div>
@@ -1035,7 +1040,13 @@ function startProgressiveLoader(
       : "Smart Split · Add AI Key";
 
     centerHeaderEl!.innerHTML = `
-      <span class="text-[14px] font-medium text-[#5c5b57]">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
+      <div class="flex min-w-0 items-center gap-2.5">
+        <img src="/icons/icon-192.svg?v=3" alt="Synqronize" class="h-7 w-7 rounded-lg lg:hidden" />
+        <span class="truncate text-[15px] font-semibold text-[#141413] lg:text-[14px] lg:font-medium lg:text-[#52514d]">
+          <span class="lg:hidden">Synqronize</span>
+          <span class="hidden lg:inline">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
+        </span>
+      </div>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
@@ -1116,7 +1127,7 @@ function startProgressiveLoader(
                     type="button"
                     data-action="select-assignment"
                     data-id="${escapeHtml(assignment.id)}"
-                    class="flex flex-col justify-between rounded-lg border border-[#e8e6e1] bg-white p-5 text-left hover:border-[#d6d3cb] hover:bg-[#f7f6f3]/60"
+                    class="flex flex-col justify-between rounded-xl border border-[#e8e6e1] bg-white p-5 text-left hover:border-[#d6d3cb] hover:bg-[#f7f6f3]/60"
                   >
                     <div class="w-full space-y-2.5">
                       <div class="flex items-center justify-between gap-2">
@@ -1150,7 +1161,7 @@ function startProgressiveLoader(
         </div>
 
         <!-- Unified Flat Brief Composer -->
-        <form id="home-brief-form" class="overflow-hidden rounded-lg border border-[#e8e6e1] bg-white">
+        <form id="home-brief-form" class="overflow-hidden rounded-xl border border-[#e8e6e1] bg-white">
           <div class="p-4 sm:p-5">
             <label class="brief-dropzone block cursor-pointer rounded-md p-6 text-center sm:p-7">
               <span class="font-mono-code inline-block text-[12px] font-semibold tracking-wider text-[#75736d]">PDF · DOCX · SCREENSHOT</span>
@@ -1186,13 +1197,11 @@ function startProgressiveLoader(
                 + Blank
               </button>
               <span class="hidden text-[#d6d3cb] sm:inline">·</span>
-              <div class="flex flex-wrap items-center gap-2 font-mono-code text-[12px] text-[#75736d]">
+              <div class="flex flex-wrap items-center gap-1.5 font-mono-code text-[12px] text-[#52514d]">
                 <span>Try:</span>
-                <button type="button" data-action="fill-sample-brief" data-sample-id="raft" class="hover:text-[#141413] hover:underline">Raft</button>
-                <span>·</span>
-                <button type="button" data-action="fill-sample-brief" data-sample-id="ml" class="hover:text-[#141413] hover:underline">ML</button>
-                <span>·</span>
-                <button type="button" data-action="fill-sample-brief" data-sample-id="hci" class="hover:text-[#141413] hover:underline">HCI</button>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="raft" class="rounded-full border border-[#d6d3cb] bg-white px-2.5 py-0.5 font-medium text-[#141413] hover:bg-[#f1f0ec]">Raft</button>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="ml" class="rounded-full border border-[#d6d3cb] bg-white px-2.5 py-0.5 font-medium text-[#141413] hover:bg-[#f1f0ec]">ML</button>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="hci" class="rounded-full border border-[#d6d3cb] bg-white px-2.5 py-0.5 font-medium text-[#141413] hover:bg-[#f1f0ec]">HCI</button>
               </div>
             </div>
             <button
@@ -1593,9 +1602,12 @@ function startProgressiveLoader(
     const exportUrl = getIcsExportUrl(assignment.id);
 
     centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code font-medium text-[#75736d]">${escapeHtml(course.code)}</span>
-      <span class="text-[#d6d3cb]">/</span>
-      <span class="truncate font-semibold text-[#141413]">${escapeHtml(assignment.title)}</span>
+      <button type="button" data-action="mobile-back-projects" class="mr-1 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[14px] font-medium text-[#141413] hover:bg-[#f1f0ec] lg:hidden">
+        <span>‹</span><span>Projects</span>
+      </button>
+      <span class="font-mono-code shrink-0 font-medium text-[#52514d]">${escapeHtml(course.code)}</span>
+      <span class="hidden text-[#d6d3cb] lg:inline">/</span>
+      <span class="hidden truncate font-semibold text-[#141413] lg:inline">${escapeHtml(assignment.title)}</span>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
@@ -1682,7 +1694,7 @@ function startProgressiveLoader(
                 )
                 .join("");
               return `
-                <div class="group flex min-w-0 flex-col gap-2 border-b border-[#e8e6e1] py-3 text-[14px] hover:bg-[#f7f6f3]/60 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                <div class="group flex min-w-0 flex-col gap-2.5 rounded-xl border border-[#e8e6e1] bg-white px-4 py-3 text-[14px] transition-colors hover:border-[#d6d3cb] sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                   <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-3 sm:items-center">
                     <input
                       type="checkbox"
@@ -1691,9 +1703,9 @@ function startProgressiveLoader(
                       ${t.completed ? "checked" : ""}
                       class="mt-0.5 h-4.5 w-4.5 shrink-0 rounded border-[#d6d3cb] accent-[#141413] sm:mt-0"
                     />
-                    <span class="min-w-0 flex-1 break-words leading-snug sm:truncate ${t.completed ? "text-[#75736d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(t.title)}</span>
+                    <span class="min-w-0 flex-1 break-words leading-snug sm:truncate ${t.completed ? "text-[#52514d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(t.title)}</span>
                   </label>
-                  <div class="flex shrink-0 items-center justify-end gap-2.5 pl-7 sm:pl-0">
+                  <div class="flex shrink-0 items-center justify-between gap-2.5 pl-7 sm:justify-end sm:pl-0">
                     <select
                       data-action="reassign-task"
                       data-task-id="${escapeHtml(t.id)}"
@@ -1703,8 +1715,10 @@ function startProgressiveLoader(
                     >
                       ${ownerOpts}
                     </select>
-                    <span class="font-mono-code w-10 text-right text-[12px] font-medium text-[#52514d]">${t.estimatedHours}h</span>
-                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[#52514d] hover:border-[#f3d0d0] hover:bg-[#fcecec] hover:text-[#9e2a2b]">${ICON_TRASH}</button>
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono-code w-10 text-right text-[12px] font-medium text-[#52514d]">${t.estimatedHours}h</span>
+                      <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] text-[#52514d] hover:border-[#f3d0d0] hover:bg-[#fcecec] hover:text-[#9e2a2b]">${ICON_TRASH}</button>
+                    </div>
                   </div>
                 </div>
               `;
@@ -1908,37 +1922,66 @@ function startProgressiveLoader(
           </div>
         </section>
 
+        <!-- Mobile / Tablet 4-Way Segmented Control (Matches Native Mobile App 02m) -->
+        <div class="grid grid-cols-4 gap-1 rounded-xl border border-[#e8e6e1] bg-[#f7f6f3] p-1 xl:hidden">
+          ${(
+            [
+              ["tasks", "Tasks"],
+              ["report", "Report"],
+              ["rubric", "Rubric"],
+              ["team", "Team"],
+            ] as const
+          )
+            .map(
+              ([key, label]) => `
+            <button
+              type="button"
+              data-action="switch-workspace-mobile-tab"
+              data-tab="${key}"
+              class="rounded-lg py-2 text-center text-[13px] transition-colors ${
+                activeMobileWorkspaceTab === key
+                  ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+                  : "font-medium text-[#52514d]"
+              }"
+            >
+              ${label}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+
         <!-- Balanced 65/35 Execution Split -->
         <section class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <!-- Left 65%: Hairline Sprint Tasks + Flat Live Report Surface -->
+          <!-- Left 65%: Sprint Task Cards + Flat Live Report Surface -->
           <div class="min-w-0 space-y-7">
-            <!-- Sprint Tasks (No Heavy Outer Box) -->
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8e6e1] pb-3">
-                <div class="flex flex-wrap items-center gap-5 text-[14px]">
-                  <button type="button" data-action="filter-tasks" data-filter="all" class="${activeTaskFilter === "all" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+            <!-- Sprint Tasks -->
+            <div class="min-w-0 ${activeMobileWorkspaceTab === "tasks" ? "block" : "hidden xl:block"}">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3">
+                <div class="flex flex-wrap items-center gap-4 text-[14px]">
+                  <button type="button" data-action="filter-tasks" data-filter="all" class="${activeTaskFilter === "all" ? "font-semibold text-[#141413]" : "font-medium text-[#52514d] hover:text-[#141413]"}">
                     All Tasks (${sprintTasks.length})
                   </button>
-                  <button type="button" data-action="filter-tasks" data-filter="mine" class="${activeTaskFilter === "mine" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+                  <button type="button" data-action="filter-tasks" data-filter="mine" class="${activeTaskFilter === "mine" ? "font-semibold text-[#141413]" : "font-medium text-[#52514d] hover:text-[#141413]"}">
                     My Tasks (${myTasks.length})
                   </button>
-                  <button type="button" data-action="filter-tasks" data-filter="remaining" class="${activeTaskFilter === "remaining" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+                  <button type="button" data-action="filter-tasks" data-filter="remaining" class="${activeTaskFilter === "remaining" ? "font-semibold text-[#141413]" : "font-medium text-[#52514d] hover:text-[#141413]"}">
                     Remaining (${remainingTasks.length})
                   </button>
                 </div>
-                <span class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">SPRINT CHECKLIST</span>
+                <span class="font-mono-code text-[12px] font-semibold tracking-wider text-[#52514d]">SPRINT CHECKLIST</span>
               </div>
 
-              <div>${tasksListHtml}</div>
+              <div class="space-y-2.5">${tasksListHtml}</div>
 
               <form id="inline-task-form" class="flex flex-col gap-2 pt-3.5 sm:flex-row sm:items-center">
-                <input name="title" required maxlength="160" placeholder="+ Add a sprint task…" class="min-w-0 w-full flex-1 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:bg-white focus:outline-none" />
+                <input name="title" required maxlength="160" placeholder="+ Add a sprint task…" class="min-w-0 w-full flex-1 rounded-xl border border-[#e8e6e1] bg-[#f7f6f3] px-3.5 py-2.5 text-[13px] text-[#141413] placeholder-[#52514d] focus:border-[#141413] focus:bg-white focus:outline-none" />
                 <div class="flex items-center gap-2">
-                  <select name="assignee" class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none sm:flex-initial">
+                  <select name="assignee" class="min-w-0 flex-1 rounded-xl border border-[#e8e6e1] bg-white px-2.5 py-2.5 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none sm:flex-initial">
                     ${addAssigneeOptions}
                   </select>
-                  <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 shrink-0 rounded-md border border-[#e8e6e1] bg-white px-2 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
-                  <button type="submit" class="shrink-0 rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+                  <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 shrink-0 rounded-xl border border-[#e8e6e1] bg-white px-2 py-2.5 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                  <button type="submit" class="shrink-0 rounded-xl bg-[#141413] px-4 py-2.5 text-[13px] font-medium text-white hover:bg-[#2f2e2b]">
                     Add
                   </button>
                 </div>
@@ -1946,7 +1989,7 @@ function startProgressiveLoader(
             </div>
 
             <!-- Live Report Progress (Distinct #F7F6F3 Flat Surface — No Duplicated Rubric List) -->
-            <section class="space-y-3.5 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-5">
+            <section class="space-y-3.5 rounded-xl border border-[#e8e6e1] bg-[#f7f6f3] p-5 ${activeMobileWorkspaceTab === "report" ? "block" : "hidden xl:block"}">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-2.5">
                   <h2 class="text-[15px] font-semibold text-[#141413]">Live Report Progress</h2>
@@ -1991,9 +2034,9 @@ function startProgressiveLoader(
           </div>
 
           <!-- Right 35% Inspector Rail: Unified Rubric + Team Workload + Quick Links -->
-          <aside class="min-w-0 space-y-6 xl:border-l xl:border-[#e8e6e1] xl:pl-7">
+          <aside class="min-w-0 space-y-5 xl:border-l xl:border-[#e8e6e1] xl:pl-7">
             <!-- 1. Unified Rubric & Deliverables -->
-            <section class="space-y-3">
+            <section class="space-y-3 rounded-xl border border-[#e8e6e1] bg-white p-4 ${activeMobileWorkspaceTab === "rubric" ? "block" : "hidden xl:block"}">
               <div class="flex items-center justify-between gap-2">
                 <h2 class="text-[15px] font-semibold text-[#141413]">Rubric &amp; Deliverables</h2>
                 <span class="font-mono-code tabular-nums text-[12px] font-medium text-[#245b35]">${rubricCheckedCount} / ${rubricItems.length} met</span>
@@ -2010,13 +2053,13 @@ function startProgressiveLoader(
             </section>
 
             <!-- 2. Team Workload Breakdown (Distinct Per-Member Colors) -->
-            <section class="space-y-3 border-t border-[#e8e6e1] pt-5">
-              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM WORKLOAD</h2>
+            <section class="space-y-3 rounded-xl border border-[#e8e6e1] bg-white p-4 ${activeMobileWorkspaceTab === "team" ? "block" : "hidden xl:block"}">
+              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#52514d]">TEAM WORKLOAD</h2>
               <div class="space-y-3">${workloadBarsHtml}</div>
             </section>
 
             <!-- 2b. Team Free-Time Overlap Finder -->
-            <section class="space-y-3 border-t border-[#e8e6e1] pt-5">
+            <section class="space-y-3 rounded-xl border border-[#e8e6e1] bg-white p-4 ${activeMobileWorkspaceTab === "team" ? "block" : "hidden xl:block"}">
               <div class="flex items-center justify-between gap-2">
                 <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM MEETING SLOTS</h2>
                 <button
@@ -2078,8 +2121,8 @@ function startProgressiveLoader(
             </section>
 
             <!-- 3. Quick Links -->
-            <section class="space-y-2.5 border-t border-[#e8e6e1] pt-5">
-              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">QUICK LINKS</h2>
+            <section class="space-y-2.5 rounded-xl border border-[#e8e6e1] bg-white p-4 ${activeMobileWorkspaceTab === "team" ? "block" : "hidden xl:block"}">
+              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#52514d]">QUICK LINKS</h2>
               <div class="divide-y divide-[#e8e6e1]/70">${quickLinksHtml}</div>
               <form id="inline-link-form" class="space-y-1.5 pt-2">
                 <input name="label" required maxlength="80" placeholder="Label (e.g. GitHub Repo)" class="w-full rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
@@ -4105,6 +4148,12 @@ function startProgressiveLoader(
           showToast(err instanceof Error ? err.message : "Failed to launch project", "error");
         })
         .finally(() => setButtonBusy(btn, false));
+    } else if (action === "mobile-back-projects") {
+      persistState({ ...state, activeMobilePane: "hierarchy" });
+      renderAll();
+    } else if (action === "switch-workspace-mobile-tab" && target.dataset.tab) {
+      activeMobileWorkspaceTab = target.dataset.tab as "tasks" | "report" | "rubric" | "team";
+      renderProjectWorkspace();
     } else if (action === "filter-tasks" && target.dataset.filter) {
       activeTaskFilter = target.dataset.filter as TaskFilter;
       renderProjectWorkspace();
@@ -4579,12 +4628,16 @@ function startProgressiveLoader(
 
   document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const pane = btn.dataset.mobilePane as MobilePane;
+      const pane = btn.dataset.mobilePane ?? "workspace";
       if (pane === "schedule") {
         activeView = "schedule";
         persistState({ ...state, activeMobilePane: "workspace" });
+      } else if (pane === "settings") {
+        activeView = "settings";
+        persistState({ ...state, activeMobilePane: "workspace" });
+        void syncServerByokKeys();
       } else if (pane === "workspace") {
-        if (activeView === "schedule") activeView = "home";
+        activeView = "home";
         persistState({ ...state, activeMobilePane: "workspace" });
       } else {
         persistState({ ...state, activeMobilePane: "hierarchy" });
