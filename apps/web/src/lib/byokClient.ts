@@ -54,6 +54,8 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     placeholder: "sk-or-...",
     defaultModel: "openai/gpt-4o-mini",
     models: [
+      { id: "openrouter/free", label: "openrouter/free (Auto fastest free)" },
+      { id: "nvidia/nemotron-3.5-super-vl:free", label: "nvidia/nemotron-3.5-super-vl:free" },
       { id: "openai/gpt-4o-mini", label: "openai/gpt-4o-mini" },
       { id: "anthropic/claude-3.7-sonnet", label: "anthropic/claude-3.7-sonnet" },
       { id: "google/gemini-2.5-flash", label: "google/gemini-2.5-flash" },

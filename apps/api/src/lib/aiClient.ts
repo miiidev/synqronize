@@ -305,6 +305,60 @@ async function callOpenAiCompatJson(params: {
   maxTokens: number;
   timeoutMs: number;
 }): Promise<Record<string, unknown>> {
+  const isOpenRouterFree =
+    params.provider === "openrouter" &&
+    params.modelId.toLowerCase().endsWith(":free") &&
+    params.modelId !== "openrouter/free";
+
+  if (!isOpenRouterFree) {
+    return callOpenAiCompatSingleModel(params);
+  }
+
+  const deadline = Date.now() + params.timeoutMs;
+  const firstBudget = Math.min(20_000, params.timeoutMs);
+
+  try {
+    return await callOpenAiCompatSingleModel({
+      ...params,
+      timeoutMs: firstBudget,
+    });
+  } catch (err) {
+    const retryableKinds: AiErrorKind[] = [
+      "timeout",
+      "rate_limit",
+      "server",
+      "not_found",
+      "empty",
+      "invalid_json",
+    ];
+    if (!(err instanceof AiCallError) || !retryableKinds.includes(err.kind)) {
+      throw err;
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 1_000) {
+      throw err;
+    }
+    return callOpenAiCompatSingleModel({
+      ...params,
+      modelId: "openrouter/free",
+      timeoutMs: remainingMs,
+    });
+  }
+}
+
+async function callOpenAiCompatSingleModel(params: {
+  fetcher: typeof fetch;
+  provider: Exclude<ByokProvider, "google">;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+  systemPrompt: string;
+  userText: string;
+  fileBase64?: string;
+  mimeType?: string;
+  maxTokens: number;
+  timeoutMs: number;
+}): Promise<Record<string, unknown>> {
   if (params.fileBase64 && params.mimeType === "application/pdf") {
     throw new AiCallError(
       "bad_request",
@@ -367,7 +421,7 @@ async function callOpenAiCompatJson(params: {
               ? {
                   response_format: { type: "json_object" },
                   ...(params.provider === "openrouter"
-                    ? { reasoning: { effort: "low" } }
+                    ? { reasoning: { enabled: false } }
                     : {}),
                 }
               : {}),

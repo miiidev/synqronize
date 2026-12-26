@@ -403,10 +403,43 @@ describe("Direct Provider JSON Client & Fallback Warnings", () => {
 
     expect(seenBodies).toHaveLength(2);
     expect(seenBodies[0].response_format).toEqual({ type: "json_object" });
-    expect(seenBodies[0].reasoning).toEqual({ effort: "low" });
+    expect(seenBodies[0].reasoning).toEqual({ enabled: false });
     expect(seenBodies[1].response_format).toBeUndefined();
     expect(seenBodies[1].reasoning).toBeUndefined();
     expect(res).toEqual({ summary: "Done" });
+  });
+
+  it("automatically falls back to openrouter/free when a :free OpenRouter model hits 429 or timeout", async () => {
+    const modelsTried: string[] = [];
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { model: string };
+      modelsTried.push(body.model);
+      if (body.model === "nvidia/nemotron-3.5-super-vl:free") {
+        return new Response("Rate limit", { status: 429 });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"title":"Fallback Success"}' } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const res = await callProviderJson({
+      provider: "openrouter",
+      apiKey: "sk-or-test",
+      model: "nvidia/nemotron-3.5-super-vl:free",
+      systemPrompt: "Return JSON.",
+      userText: "hello",
+      timeoutMs: 30_000,
+      fetchImpl: mockFetch,
+    });
+
+    expect(modelsTried).toEqual([
+      "nvidia/nemotron-3.5-super-vl:free",
+      "openrouter/free",
+    ]);
+    expect(res).toEqual({ title: "Fallback Success" });
   });
 
   it("strips <think> reasoning tags before parsing JSON and enforces timeout during body read", async () => {
