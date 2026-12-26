@@ -327,6 +327,55 @@ export function rebalanceWorkload(input: {
   );
 }
 
+export interface ReportAuditRubricResultDto {
+  id: string;
+  text: string;
+  status: "DONE" | "PARTIAL" | "MISSING";
+  suggestedChecked: boolean;
+  evidence: string;
+}
+
+export interface ReportAuditTaskResultDto {
+  id: string;
+  title: string;
+  status: "DONE" | "PARTIAL" | "MISSING";
+  suggestedCompleted: boolean;
+  evidence: string;
+}
+
+export interface ReportAuditResponseDto {
+  mode: "ai" | "heuristic";
+  overallProgressPct: number;
+  wordCount: number;
+  summary: string;
+  strengths: string[];
+  missingGaps: string[];
+  rubricResults: ReportAuditRubricResultDto[];
+  taskResults: ReportAuditTaskResultDto[];
+  checkedAt: string;
+  sourceType: "google-docs" | "word-online" | "github" | "upload";
+  sourceUrl: string | null;
+}
+
+export function checkReportProgress(
+  input: {
+    reportUrl?: string;
+    reportText?: string;
+    fileBase64?: string;
+    fileName?: string;
+    assignmentTitle: string;
+    rubricItems: Array<{ id: string; text: string; checked?: boolean }>;
+    tasks: Array<{ id: string; title: string; completed?: boolean }>;
+  },
+  headers?: Record<string, string>
+): Promise<ReportAuditResponseDto> {
+  return requestJson<ReportAuditResponseDto>("/api/ai/check-report", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(input),
+  });
+}
+
 export interface ByokKeyMetadataDto {
   provider: ByokProvider;
   maskedKey: string;

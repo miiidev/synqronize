@@ -1,12 +1,54 @@
+import { deflateRawSync } from "node:zlib";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import {
+  auditReportHeuristic,
   parseBriefHeuristic,
   splitWorkloadFairly,
   summarizeCatchUpHeuristic,
   type AiGenerator,
 } from "../src/lib/aiPipeline.js";
+import {
+  classifyAndRewritePublicUrl,
+  extractDocxTextFromBuffer,
+  ReportFetchError,
+} from "../src/lib/reportFetcher.js";
+
+function buildMinimalZip(fileName: string, content: Buffer, compressionMethod: 0 | 8): Buffer {
+  const nameBuf = Buffer.from(fileName, "utf8");
+  const compressed = compressionMethod === 8 ? deflateRawSync(content) : content;
+
+  const localHeader = Buffer.alloc(30 + nameBuf.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(compressionMethod, 8);
+  localHeader.writeUInt32LE(compressed.length, 18);
+  localHeader.writeUInt32LE(content.length, 22);
+  localHeader.writeUInt16LE(nameBuf.length, 26);
+  nameBuf.copy(localHeader, 30);
+
+  const centralHeader = Buffer.alloc(46 + nameBuf.length);
+  centralHeader.writeUInt32LE(0x02014b50, 0);
+  centralHeader.writeUInt16LE(20, 4);
+  centralHeader.writeUInt16LE(20, 6);
+  centralHeader.writeUInt16LE(compressionMethod, 10);
+  centralHeader.writeUInt32LE(compressed.length, 20);
+  centralHeader.writeUInt32LE(content.length, 24);
+  centralHeader.writeUInt16LE(nameBuf.length, 28);
+  centralHeader.writeUInt32LE(0, 42);
+  nameBuf.copy(centralHeader, 46);
+
+  const cdOffset = localHeader.length + compressed.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(centralHeader.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  return Buffer.concat([localHeader, compressed, centralHeader, eocd]);
+}
 
 describe("aiPipeline core logic", () => {
   it("distributes workload fairly across team members using LPT balancing", () => {
@@ -139,5 +181,158 @@ describe("AI Brief, Workload & Catch-Up REST API", () => {
       });
     expect(splitRes.status).toBe(200);
     expect(splitRes.body.memberLoads).toEqual({ Syahmi: 4, Aina: 4 });
+  });
+});
+
+describe("Public Report Fetcher & AI Progress Auditor", () => {
+  it("extracts readable text from stored and deflated .docx ZIP buffers", () => {
+    const xml = Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+        `<w:document><w:body><w:p><w:r><w:t>Raft Consensus Architecture</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>Latency benchmarks &amp; fault tolerance results.</w:t></w:r></w:p></w:body></w:document>`,
+      "utf8"
+    );
+
+    const storedDocx = buildMinimalZip("word/document.xml", xml, 0);
+    const deflatedDocx = buildMinimalZip("word/document.xml", xml, 8);
+
+    expect(extractDocxTextFromBuffer(storedDocx)).toContain("Raft Consensus Architecture");
+    expect(extractDocxTextFromBuffer(deflatedDocx)).toContain(
+      "Latency benchmarks & fault tolerance results."
+    );
+  });
+
+  it("rewrites Google Docs, Word Online, and GitHub URLs and blocks unsafe hosts", () => {
+    const gdoc = classifyAndRewritePublicUrl(
+      "https://docs.google.com/document/d/1AbC_dEf123456/edit?usp=sharing"
+    );
+    expect(gdoc.sourceType).toBe("google-docs");
+    expect(gdoc.candidateUrls[0]).toBe(
+      "https://docs.google.com/document/d/1AbC_dEf123456/export?format=txt"
+    );
+
+    const onedrive = classifyAndRewritePublicUrl("https://1drv.ms/w/s!TestShareToken");
+    expect(onedrive.sourceType).toBe("word-online");
+    expect(onedrive.candidateUrls[0]).toContain("https://api.onedrive.com/v1.0/shares/u!");
+
+    const ghBlob = classifyAndRewritePublicUrl(
+      "https://github.com/miiidev/synqronize/blob/main/README.md"
+    );
+    expect(ghBlob.sourceType).toBe("github");
+    expect(ghBlob.candidateUrls[0]).toBe(
+      "https://raw.githubusercontent.com/miiidev/synqronize/main/README.md"
+    );
+
+    const ghRepo = classifyAndRewritePublicUrl("https://github.com/miiidev/synqronize");
+    expect(ghRepo.candidateUrls).toContain(
+      "https://raw.githubusercontent.com/miiidev/synqronize/HEAD/README.md"
+    );
+
+    expect(() => classifyAndRewritePublicUrl("http://localhost:3001/secret")).toThrow(
+      ReportFetchError
+    );
+    expect(() => classifyAndRewritePublicUrl("https://169.254.169.254/latest")).toThrow(
+      ReportFetchError
+    );
+    expect(() => classifyAndRewritePublicUrl("https://evil.example.com/doc")).toThrow(
+      ReportFetchError
+    );
+  });
+
+  it("scores rubric progress heuristically with DONE, PARTIAL, and MISSING items", () => {
+    const audit = auditReportHeuristic({
+      assignmentTitle: "Distributed Systems Lab",
+      reportText:
+        "Architecture overview: Our Raft cluster uses gRPC for RequestVote and AppendEntries RPCs.\n" +
+        "Latency benchmark: Measured 18ms p99 latency under 5-node failover testing.",
+      rubricItems: [
+        { id: "r1", text: "System architecture and gRPC transport design" },
+        { id: "r2", text: "Latency benchmark evaluation under failover" },
+        { id: "r3", text: "Security threat model and encryption analysis" },
+      ],
+      tasks: [
+        { id: "t1", title: "Benchmark Raft failover latency" },
+        { id: "t2", title: "Write security threat model section" },
+      ],
+    });
+
+    expect(audit.mode).toBe("heuristic");
+    expect(audit.rubricResults.find((r) => r.id === "r2")?.status).toBe("DONE");
+    expect(audit.rubricResults.find((r) => r.id === "r3")?.status).toBe("MISSING");
+    expect(audit.overallProgressPct).toBeGreaterThan(30);
+    expect(audit.overallProgressPct).toBeLessThan(95);
+  });
+
+  it("handles POST /api/ai/check-report with mocked fetcher and AI generator", async () => {
+    const mockedGenerator: AiGenerator = {
+      async parseBrief() {
+        return { summary: "", weightPct: null, dueAt: null, requirements: [], tasks: [] };
+      },
+      async summarizeCatchUp() {
+        return { headline: "", keyDecisions: [], actionItems: [], blockers: [] };
+      },
+      async auditReport(input) {
+        return {
+          overallProgressPct: 75,
+          summary: `Audited ${input.assignmentTitle}`,
+          strengths: ["Clear latency metrics"],
+          missingGaps: ["Conclusion"],
+          rubricResults: input.rubricItems.map((r) => ({
+            id: r.id,
+            text: r.text,
+            status: "DONE",
+            suggestedChecked: true,
+            evidence: "Matched section",
+          })),
+          taskResults: input.tasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            status: "DONE",
+            suggestedCompleted: true,
+            evidence: "Matched task",
+          })),
+        };
+      },
+    };
+
+    const app = createApp({
+      aiGenerator: mockedGenerator,
+      reportFetcher: async (url) => {
+        if (url.includes("private")) {
+          throw new ReportFetchError("Doc is private");
+        }
+        return {
+          sourceType: "google-docs",
+          sourceUrl: url,
+          text: "Latency benchmark results and failover metrics.",
+          wordCount: 7,
+          charCount: 47,
+          fetchedAt: new Date().toISOString(),
+        };
+      },
+    });
+
+    const badRes = await request(app).post("/api/ai/check-report").send({});
+    expect(badRes.status).toBe(400);
+
+    const privateRes = await request(app)
+      .post("/api/ai/check-report")
+      .send({ reportUrl: "https://docs.google.com/document/d/private123/edit" });
+    expect(privateRes.status).toBe(422);
+    expect(privateRes.body.error).toContain("private");
+
+    const okRes = await request(app)
+      .post("/api/ai/check-report")
+      .send({
+        reportUrl: "https://docs.google.com/document/d/public123/edit",
+        assignmentTitle: "Lab 3 Report",
+        rubricItems: [{ id: "r1", text: "Latency benchmark" }],
+        tasks: [{ id: "t1", title: "Benchmark latency" }],
+      });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.mode).toBe("ai");
+    expect(okRes.body.sourceType).toBe("google-docs");
+    expect(okRes.body.overallProgressPct).toBe(75);
+    expect(okRes.body.rubricResults[0].suggestedChecked).toBe(true);
   });
 });

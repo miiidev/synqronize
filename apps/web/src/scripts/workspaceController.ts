@@ -24,6 +24,7 @@ import {
 import {
   acceptInviteApi,
   addCourseMemberByEmail,
+  checkReportProgress,
   createCourse,
   createCourseAssignment,
   createCourseInviteLink,
@@ -43,6 +44,7 @@ import {
   parseAssignmentBrief,
   rebalanceWorkload,
   removeCourseMember,
+  type ReportAuditResponseDto,
   revokeCourseInvite,
   revokeServerByokKey,
   saveServerByokKey,
@@ -262,6 +264,209 @@ export function initWorkspace(): void {
   let toastTimer: number | undefined;
   let socketConnected = false;
   let presenceMembers: PresenceMember[] = [];
+  const reportAuditByAssignment = new Map<
+    string,
+    { audit: ReportAuditResponseDto; prevWordCount: number | null; error?: string }
+  >();
+  let autoCheckOnReportScan = true;
+  let reportAutoSyncAssignmentId: string | null = null;
+  let reportAutoSyncTimer: number | undefined;
+  let isScanningReport = false;
+
+  function stopReportAutoSync(): void {
+    if (reportAutoSyncTimer !== undefined) {
+      window.clearInterval(reportAutoSyncTimer);
+      reportAutoSyncTimer = undefined;
+    }
+    reportAutoSyncAssignmentId = null;
+  }
+
+  function findLinkedReportUrl(assignment: AssignmentNode): string {
+    const links = Array.isArray(assignment.quickLinks) ? assignment.quickLinks : [];
+    const explicit = links.find((l) => l.label.trim().toLowerCase() === "live report");
+    if (explicit?.url) return explicit.url;
+    const supported = links.find((l) =>
+      /docs\.google\.com|1drv\.ms|onedrive\.live\.com|sharepoint\.com|github\.com|raw\.githubusercontent\.com/i.test(
+        l.url
+      )
+    );
+    return supported?.url ?? "";
+  }
+
+  function formatReportSourceLabel(sourceType: ReportAuditResponseDto["sourceType"] | undefined): string {
+    if (sourceType === "google-docs") return "Google Docs";
+    if (sourceType === "word-online") return "Word Online";
+    if (sourceType === "github") return "GitHub";
+    if (sourceType === "upload") return "Uploaded Draft";
+    return "Public Link";
+  }
+
+  async function applyReportAuditToWorkspace(
+    assignment: AssignmentNode,
+    audit: ReportAuditResponseDto,
+    silent = false
+  ): Promise<{ rubricChecked: number; tasksChecked: number }> {
+    const suggestedRubricIds = new Set(
+      audit.rubricResults.filter((r) => r.suggestedChecked).map((r) => r.id)
+    );
+    let rubricChecked = 0;
+    const nextRubric = (assignment.rubricItems ?? []).map((item) => {
+      if (suggestedRubricIds.has(item.id) && !item.checked) {
+        rubricChecked += 1;
+        return { ...item, checked: true };
+      }
+      return item;
+    });
+
+    if (rubricChecked > 0) {
+      assignment.rubricItems = nextRubric;
+      await updateAssignment(assignment.id, { rubricItems: nextRubric }).catch(() => {});
+    }
+
+    const suggestedTaskIds = new Set(
+      audit.taskResults.filter((t) => t.suggestedCompleted).map((t) => t.id)
+    );
+    const tasksToComplete = (assignment.sprintTasks ?? []).filter(
+      (t) => suggestedTaskIds.has(t.id) && !t.completed
+    );
+
+    if (tasksToComplete.length > 0) {
+      for (const task of tasksToComplete) {
+        task.completed = true;
+      }
+      await Promise.all(
+        tasksToComplete.map((t) => updateSprintTask(t.id, { completed: true }))
+      ).catch(() => {});
+      realtime.notifyTasksUpdated();
+    }
+
+    if (rubricChecked > 0 || tasksToComplete.length > 0) {
+      saveCachedCourses(window.localStorage, courses);
+      if (!silent) {
+        showToast(
+          `Synced progress: checked ${rubricChecked} rubric item(s) & ${tasksToComplete.length} task(s)`
+        );
+      }
+    } else if (!silent) {
+      showToast("All matched items are already checked");
+    }
+
+    return { rubricChecked, tasksChecked: tasksToComplete.length };
+  }
+
+  async function runReportScan(
+    assignment: AssignmentNode,
+    input: { reportUrl?: string; fileBase64?: string; fileName?: string; reportText?: string },
+    options?: { silent?: boolean; autoCheck?: boolean }
+  ): Promise<void> {
+    if (isScanningReport) return;
+    isScanningReport = true;
+    const prevEntry = reportAuditByAssignment.get(assignment.id);
+
+    try {
+      const audit = await checkReportProgress(
+        {
+          ...input,
+          assignmentTitle: assignment.title,
+          rubricItems: (assignment.rubricItems ?? []).map((r) => ({
+            id: r.id,
+            text: r.text,
+            checked: r.checked,
+          })),
+          tasks: (assignment.sprintTasks ?? []).map((t) => ({
+            id: t.id,
+            title: t.title,
+            completed: t.completed,
+          })),
+        },
+        buildByokRequestHeaders(byokConfig)
+      );
+
+      reportAuditByAssignment.set(assignment.id, {
+        audit,
+        prevWordCount: prevEntry?.audit.wordCount ?? null,
+      });
+
+      if (options?.autoCheck ?? autoCheckOnReportScan) {
+        await applyReportAuditToWorkspace(assignment, audit, true);
+      }
+
+      if (!options?.silent) {
+        showToast(`Report scanned (${audit.overallProgressPct}% rubric ready)`);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to scan report";
+      if (prevEntry) {
+        reportAuditByAssignment.set(assignment.id, { ...prevEntry, error: message });
+      } else {
+        reportAuditByAssignment.set(assignment.id, {
+          audit: {
+            mode: "heuristic",
+            overallProgressPct: 0,
+            wordCount: 0,
+            summary: message,
+            strengths: [],
+            missingGaps: [],
+            rubricResults: [],
+            taskResults: [],
+            checkedAt: new Date().toISOString(),
+            sourceType: "upload",
+            sourceUrl: input.reportUrl ?? null,
+          },
+          prevWordCount: null,
+          error: message,
+        });
+      }
+      if (!options?.silent) {
+        showToast(message, "error");
+      }
+    } finally {
+      isScanningReport = false;
+      if (activeView === "workspace" && state.selectedAssignmentId === assignment.id) {
+        renderProjectWorkspace();
+      }
+    }
+  }
+
+  function computeFairnessMetrics(
+    memberStats: Map<string, { hours: number; total: number; done: number }>
+  ): { scorePct: number; gapHours: number; label: string; badgeClass: string } | null {
+    const entries = Array.from(memberStats.entries()).filter(
+      ([name, st]) => name !== "Unassigned" || st.total > 0
+    );
+    if (entries.length < 2) return null;
+    const hours = entries.map(([, st]) => st.hours);
+    const maxH = Math.max(...hours);
+    const minH = Math.min(...hours);
+    const totalH = hours.reduce((a, b) => a + b, 0);
+    if (totalH === 0) return null;
+    const avgH = totalH / entries.length;
+    const gapHours = Math.round((maxH - minH) * 10) / 10;
+    const scorePct = Math.max(0, Math.min(100, Math.round((1 - gapHours / (avgH * 2)) * 100)));
+
+    if (scorePct >= 80) {
+      return {
+        scorePct,
+        gapHours,
+        label: `${scorePct}% Fair`,
+        badgeClass: "bg-[#ecfdf5] text-[#0f766e] border-[#a7f3d0]",
+      };
+    }
+    if (scorePct >= 60) {
+      return {
+        scorePct,
+        gapHours,
+        label: `${scorePct}% Skewed · ${gapHours}h gap`,
+        badgeClass: "bg-[#fef3c7] text-[#b45309] border-[#fde68a]",
+      };
+    }
+    return {
+      scorePct,
+      gapHours,
+      label: `${scorePct}% Unbalanced · ${gapHours}h gap`,
+      badgeClass: "bg-[#fff1f2] text-[#be123c] border-[#fecdd3]",
+    };
+  }
 
   function setButtonBusy(
     btn: HTMLButtonElement | null | undefined,
@@ -1274,6 +1479,94 @@ export function initWorkspace(): void {
       .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
       .join("");
 
+    const fairnessMetrics = computeFairnessMetrics(memberStats);
+    const linkedReportUrl = findLinkedReportUrl(assignment);
+    const reportAuditEntry = reportAuditByAssignment.get(assignment.id);
+    const isAutoSyncing = reportAutoSyncAssignmentId === assignment.id;
+
+    let reportAuditResultHtml = "";
+    if (reportAuditEntry) {
+      if (reportAuditEntry.error && reportAuditEntry.audit.wordCount === 0) {
+        reportAuditResultHtml = `
+          <div class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-2 text-xs text-[#be123c]">
+            ${escapeHtml(reportAuditEntry.error)}
+          </div>
+        `;
+      } else {
+        const { audit, prevWordCount, error } = reportAuditEntry;
+        const wordDelta =
+          prevWordCount !== null ? audit.wordCount - prevWordCount : null;
+        const deltaStr =
+          wordDelta !== null && wordDelta !== 0
+            ? ` (${wordDelta > 0 ? `+${wordDelta}` : wordDelta} since last scan)`
+            : "";
+        const checkedTime = new Date(audit.checkedAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+
+        const rubricEvidenceHtml = audit.rubricResults
+          .map((r) => {
+            const pill =
+              r.status === "DONE"
+                ? `<span class="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Met ✓</span>`
+                : r.status === "PARTIAL"
+                  ? `<span class="shrink-0 rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309]">Partial</span>`
+                  : `<span class="shrink-0 rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Missing</span>`;
+            return `
+              <div class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-2.5 py-2 text-[11px]">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold text-[#111827]">${escapeHtml(r.text)}</span>
+                  ${pill}
+                </div>
+                ${
+                  r.evidence
+                    ? `<p class="mt-0.5 truncate text-[11px] text-[#4b5563]">${escapeHtml(r.evidence)}</p>`
+                    : ""
+                }
+              </div>
+            `;
+          })
+          .join("");
+
+        reportAuditResultHtml = `
+          <div class="space-y-2.5 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] p-3">
+            ${
+              error
+                ? `<div class="rounded border border-[#fecdd3] bg-[#fff1f2] px-2.5 py-1.5 text-[11px] text-[#be123c]">${escapeHtml(error)}</div>`
+                : ""
+            }
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="tabular-nums text-sm font-bold text-[#111827]">${audit.overallProgressPct}% Rubric Ready</span>
+                <span class="rounded-full bg-[#eef0ff] px-2 py-0.5 text-[10px] font-semibold text-[#3b49df]">${escapeHtml(formatReportSourceLabel(audit.sourceType))} · ${audit.mode === "ai" ? "AI" : "Heuristic"}</span>
+              </div>
+              <span class="font-mono-code text-[10px] text-[#64748b]">${audit.wordCount} words${escapeHtml(deltaStr)} · ${escapeHtml(checkedTime)}</span>
+            </div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-white">
+              <div class="h-full bg-[#0f766e] transition-all" style="width:${audit.overallProgressPct}%"></div>
+            </div>
+            <p class="text-xs text-[#4b5563]">${escapeHtml(audit.summary)}</p>
+            ${
+              rubricEvidenceHtml
+                ? `<div class="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">${rubricEvidenceHtml}</div>`
+                : ""
+            }
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#4b5563]">
+                <input type="checkbox" data-action="toggle-report-autocheck" ${autoCheckOnReportScan ? "checked" : ""} class="h-3.5 w-3.5 rounded border-[#d1d5db] accent-[#3b49df]" />
+                <span>Auto-check matching rubric &amp; tasks</span>
+              </label>
+              <button type="button" data-action="apply-report-audit" class="rounded-lg border border-[#c7cefa] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
+                Apply Progress Now
+              </button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
     centerBodyEl!.innerHTML = `
       <!-- Project Header + Always-On Team Fairness Bar -->
       <section class="border-b border-[#e5e7eb] px-6 py-5">
@@ -1295,10 +1588,14 @@ export function initWorkspace(): void {
 
           <!-- Always-On Live Team Fairness Bar -->
           <div class="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-3.5 lg:flex-row lg:items-center">
-            <div class="shrink-0 lg:w-48">
-              <div class="flex items-center gap-1.5">
+            <div class="shrink-0 lg:w-52">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-[10px] font-bold tracking-wider text-[#64748b]">TEAM FAIRNESS</span>
-                <span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Live</span>
+                ${
+                  fairnessMetrics
+                    ? `<span class="rounded-full border px-2 py-0.5 text-[10px] font-semibold ${fairnessMetrics.badgeClass}">${escapeHtml(fairnessMetrics.label)}</span>`
+                    : `<span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Live</span>`
+                }
               </div>
               <div class="tabular-nums mt-0.5 text-xs font-semibold text-[#111827]">
                 ${completedCount} / ${sprintTasks.length} tasks done · ${Math.round(totalHours * 10) / 10}h total
@@ -1313,8 +1610,54 @@ export function initWorkspace(): void {
 
       <!-- 2-Column Project Execution Body -->
       <section class="mx-auto grid max-w-6xl gap-5 p-6 xl:grid-cols-[1fr_340px]">
-        <!-- Left: Tasks Checklist -->
-        <div class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <!-- Left: Live Report Progress Auditor + Tasks Checklist -->
+        <div class="space-y-4">
+          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-sm font-semibold text-[#111827]">Live Report Progress</h2>
+                  <span class="rounded-full bg-[#eef0ff] px-2 py-0.5 text-[10px] font-semibold text-[#3b49df]">Google Docs · Word Online · GitHub</span>
+                </div>
+                <p class="mt-0.5 text-[11px] text-[#64748b]">Link a public report ("Anyone with the link can view") so AI can verify rubric progress in real time.</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-action="toggle-report-autosync"
+                  class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${isAutoSyncing ? "border-[#a7f3d0] bg-[#ecfdf5] text-[#0f766e]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:bg-white"}"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full ${isAutoSyncing ? "animate-pulse bg-[#0f766e]" : "bg-[#94a3b8]"}"></span>
+                  <span>${isAutoSyncing ? "Auto-Sync ON (20s)" : "Auto-Sync (20s)"}</span>
+                </button>
+                <label class="cursor-pointer rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]">
+                  <span>Upload .docx/.txt</span>
+                  <input id="report-audit-file" type="file" accept=".docx,.txt,.md" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <form id="report-audit-form" class="flex flex-wrap gap-2">
+              <input
+                name="reportUrl"
+                type="url"
+                value="${escapeHtml(linkedReportUrl)}"
+                placeholder="Paste public Google Docs, OneDrive/SharePoint Word, or GitHub URL…"
+                class="min-w-[220px] flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+              />
+              <button
+                type="submit"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
+              >
+                ${ICON_SPARKLES}
+                <span>${linkedReportUrl ? "Scan Now" : "Link & Scan"}</span>
+              </button>
+            </form>
+
+            ${reportAuditResultHtml}
+          </section>
+
+          <div class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" data-action="filter-tasks" data-filter="all" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "all" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
@@ -1344,6 +1687,7 @@ export function initWorkspace(): void {
               + Add
             </button>
           </form>
+          </div>
         </div>
 
         <!-- Right: Persisted Rubric Deliverables + Team Quick Links -->
@@ -1489,6 +1833,64 @@ export function initWorkspace(): void {
         showToast(err instanceof Error ? err.message : "Failed to parse brief", "error");
       }
     });
+
+    // Wire Live Report Auditor form
+    const reportAuditForm = document.getElementById("report-audit-form") as HTMLFormElement | null;
+    reportAuditForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(reportAuditForm);
+      const reportUrl = String(fd.get("reportUrl") ?? "").trim();
+      if (!reportUrl) {
+        showToast("Paste a public Google Docs, Word Online, or GitHub URL first.", "error");
+        return;
+      }
+
+      const submitBtn = reportAuditForm.querySelector<HTMLButtonElement>("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Scanning…");
+
+      try {
+        const existingLinks = Array.isArray(assignment.quickLinks)
+          ? [...assignment.quickLinks]
+          : [];
+        const liveIdx = existingLinks.findIndex(
+          (l) => l.label.trim().toLowerCase() === "live report"
+        );
+        if (liveIdx >= 0) {
+          if (existingLinks[liveIdx].url !== reportUrl) {
+            existingLinks[liveIdx] = { ...existingLinks[liveIdx], url: reportUrl };
+            assignment.quickLinks = existingLinks;
+            saveCachedCourses(window.localStorage, courses);
+            void updateAssignment(assignment.id, { quickLinks: existingLinks }).catch(() => {});
+          }
+        } else {
+          const nextLinks: QuickLinkNode[] = [
+            { id: `l-report-${Date.now().toString(36)}`, label: "Live Report", url: reportUrl },
+            ...existingLinks,
+          ];
+          assignment.quickLinks = nextLinks;
+          saveCachedCourses(window.localStorage, courses);
+          void updateAssignment(assignment.id, { quickLinks: nextLinks }).catch(() => {});
+        }
+
+        await runReportScan(assignment, { reportUrl });
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+    });
+
+    // Wire Live Report file upload fallback (.docx / .txt / .md)
+    const reportAuditFileEl = document.getElementById("report-audit-file") as HTMLInputElement | null;
+    reportAuditFileEl?.addEventListener("change", async () => {
+      const file = reportAuditFileEl.files?.[0];
+      if (!file) return;
+      showToast(`Scanning ${file.name}…`);
+      try {
+        const { fileBase64, fileName } = await readFileAsBase64(file);
+        await runReportScan(assignment, { fileBase64, fileName });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to read report file", "error");
+      }
+    });
   }
 
   function renderScheduleView(): void {
@@ -1559,6 +1961,11 @@ export function initWorkspace(): void {
                     </p>
                   </div>
                   <div class="flex items-center gap-2">
+                    ${
+                      hasConflict
+                        ? `<button type="button" data-action="resolve-conflict" data-id="${escapeHtml(assignment.id)}" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-1.5 text-[11px] font-semibold text-[#be123c] hover:bg-white">Shift Target -24h</button>`
+                        : ""
+                    }
                     <button type="button" data-action="select-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-[11px] font-semibold text-[#111827] hover:bg-white">
                       Open Project
                     </button>
@@ -1840,6 +2247,12 @@ export function initWorkspace(): void {
   }
 
   function renderMainCanvas(): void {
+    if (
+      activeView !== "workspace" ||
+      (reportAutoSyncAssignmentId && reportAutoSyncAssignmentId !== state.selectedAssignmentId)
+    ) {
+      stopReportAutoSync();
+    }
     renderNavHighlights();
     renderPresence();
 
@@ -2545,6 +2958,75 @@ export function initWorkspace(): void {
         renderProjectWorkspace();
         void updateAssignment(selected.assignment.id, { quickLinks: next }).catch(() => {});
       }
+    } else if (action === "toggle-report-autosync") {
+      const selected = findSelectedContext();
+      if (!selected) return;
+      if (reportAutoSyncAssignmentId === selected.assignment.id) {
+        stopReportAutoSync();
+        showToast("Live report auto-sync paused");
+        renderProjectWorkspace();
+      } else {
+        const inputEl = document.querySelector<HTMLInputElement>("#report-audit-form input[name='reportUrl']");
+        const url = inputEl?.value.trim() || findLinkedReportUrl(selected.assignment);
+        if (!url) {
+          showToast("Paste a public report URL first to enable auto-sync.", "error");
+          return;
+        }
+        stopReportAutoSync();
+        reportAutoSyncAssignmentId = selected.assignment.id;
+        reportAutoSyncTimer = window.setInterval(() => {
+          const cur = findSelectedContext();
+          if (!cur || cur.assignment.id !== reportAutoSyncAssignmentId || activeView !== "workspace") {
+            stopReportAutoSync();
+            return;
+          }
+          const liveUrl =
+            document.querySelector<HTMLInputElement>("#report-audit-form input[name='reportUrl']")?.value.trim() ||
+            findLinkedReportUrl(cur.assignment);
+          if (liveUrl) {
+            void runReportScan(cur.assignment, { reportUrl: liveUrl }, { silent: true });
+          }
+        }, 20_000);
+        showToast("Live report auto-sync enabled (every 20s)");
+        renderProjectWorkspace();
+        void runReportScan(selected.assignment, { reportUrl: url });
+      }
+    } else if (action === "toggle-report-autocheck") {
+      autoCheckOnReportScan = !autoCheckOnReportScan;
+      renderProjectWorkspace();
+    } else if (action === "apply-report-audit") {
+      const selected = findSelectedContext();
+      const entry = selected ? reportAuditByAssignment.get(selected.assignment.id) : undefined;
+      if (selected && entry) {
+        void applyReportAuditToWorkspace(selected.assignment, entry.audit).then(() => {
+          renderProjectWorkspace();
+        });
+      }
+    } else if (action === "resolve-conflict" && target.dataset.id) {
+      const targetId = target.dataset.id;
+      let matchedAssignment: AssignmentNode | null = null;
+      for (const c of courses) {
+        for (const t of c.topics) {
+          const found = t.assignments.find((a) => a.id === targetId);
+          if (found) matchedAssignment = found;
+        }
+      }
+      if (matchedAssignment?.dueAt) {
+        const shiftedIso = new Date(
+          new Date(matchedAssignment.dueAt).getTime() - 24 * 60 * 60 * 1000
+        ).toISOString();
+        matchedAssignment.dueAt = shiftedIso;
+        saveCachedCourses(window.localStorage, courses);
+        renderNavHighlights();
+        renderScheduleView();
+        void updateAssignment(matchedAssignment.id, { dueAt: shiftedIso })
+          .then(() => {
+            showToast("Shifted deadline -24h to resolve overlap");
+          })
+          .catch((err) => {
+            showToast(err instanceof Error ? err.message : "Failed to shift deadline", "error");
+          });
+      }
     } else if (action === "select-byok-provider" && target.dataset.provider) {
       const nextProvider = target.dataset.provider as ByokProvider;
       const nextMeta = serverByokKeys.find((k) => k.provider === nextProvider);
@@ -2714,6 +3196,7 @@ export function initWorkspace(): void {
           showToast(err instanceof Error ? err.message : "Failed to revoke invite", "error");
         });
     } else if (action === "sign-out") {
+      stopReportAutoSync();
       void signOutApi().finally(() => {
         currentUser = null;
         activeView = "home";

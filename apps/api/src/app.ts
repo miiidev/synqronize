@@ -5,12 +5,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  auditReportProgress,
   createVercelAiGenerator,
   parseAndSplitBrief,
   splitWorkloadFairly,
   type AiGenerator,
   type RawSprintTask,
 } from "./lib/aiPipeline.js";
+import {
+  extractUploadedReport,
+  fetchPublicReport,
+  ReportFetchError,
+  type FetchedReport,
+} from "./lib/reportFetcher.js";
 import {
   createInMemoryByokStore,
   createPrismaByokStore,
@@ -75,6 +82,7 @@ export interface AppDeps {
   }) => AiGenerator | null;
   byokStore?: ByokStore;
   byokPing?: ByokPingFn;
+  reportFetcher?: (url: string) => Promise<FetchedReport>;
   authService?: NeonAuthService;
   syncUser?: (input: { email: string; name: string }) => Promise<AuthUser>;
   verifySessionToken?: (sessionToken: string) => Promise<NeonAuthIdentity | null>;
@@ -130,6 +138,7 @@ export function createApp(deps: AppDeps = {}): Express {
       : createInMemoryByokStore());
   const byokPing = deps.byokPing ?? defaultByokPing;
   const aiGeneratorFactory = deps.aiGeneratorFactory ?? createVercelAiGenerator;
+  const reportFetcher = deps.reportFetcher ?? fetchPublicReport;
   const authService = deps.authService ?? createNeonAuthService();
   const requireAuth = deps.requireAuth ?? process.env.VITEST !== "true";
   const verifyNeonSession =
@@ -1448,6 +1457,112 @@ export function createApp(deps: AppDeps = {}): Express {
     }
 
     res.status(200).json(splitWorkloadFairly(tasks, teamMembers));
+  });
+
+  app.post("/api/ai/check-report", async (req, res, next) => {
+    try {
+      const reportUrl =
+        typeof req.body?.reportUrl === "string" ? req.body.reportUrl.trim() : "";
+      const reportText =
+        typeof req.body?.reportText === "string" ? req.body.reportText.trim() : "";
+      const fileBase64 =
+        typeof req.body?.fileBase64 === "string" ? req.body.fileBase64.trim() : "";
+      const fileName =
+        typeof req.body?.fileName === "string" ? req.body.fileName.trim() : undefined;
+
+      if (!reportUrl && !reportText && !fileBase64) {
+        res
+          .status(400)
+          .json({ error: "Provide a public reportUrl, reportText, or fileBase64 upload." });
+        return;
+      }
+
+      const assignmentTitle =
+        typeof req.body?.assignmentTitle === "string" && req.body.assignmentTitle.trim()
+          ? req.body.assignmentTitle.trim()
+          : "Project Report";
+
+      const rubricItems = Array.isArray(req.body?.rubricItems)
+        ? req.body.rubricItems
+            .filter(
+              (r: unknown): r is { id: string; text: string; checked?: boolean } =>
+                Boolean(r) &&
+                typeof r === "object" &&
+                typeof (r as { id?: unknown }).id === "string" &&
+                typeof (r as { text?: unknown }).text === "string"
+            )
+            .map((r: { id: string; text: string; checked?: boolean }) => ({
+              id: r.id,
+              text: r.text,
+              checked: Boolean(r.checked),
+            }))
+        : [];
+
+      const tasks = Array.isArray(req.body?.tasks)
+        ? req.body.tasks
+            .filter(
+              (t: unknown): t is { id: string; title: string; completed?: boolean } =>
+                Boolean(t) &&
+                typeof t === "object" &&
+                typeof (t as { id?: unknown }).id === "string" &&
+                typeof (t as { title?: unknown }).title === "string"
+            )
+            .map((t: { id: string; title: string; completed?: boolean }) => ({
+              id: t.id,
+              title: t.title,
+              completed: Boolean(t.completed),
+            }))
+        : [];
+
+      let fetched: FetchedReport;
+      try {
+        fetched = reportUrl
+          ? await reportFetcher(reportUrl)
+          : extractUploadedReport({ fileBase64, fileName, reportText });
+      } catch (err) {
+        if (err instanceof ReportFetchError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        throw err;
+      }
+
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const resolved = await resolveByokCredentials(req.headers, userId, byokStore);
+      const generator =
+        deps.aiGenerator ??
+        (resolved.apiKey
+          ? aiGeneratorFactory({
+              provider: resolved.provider,
+              apiKey: resolved.apiKey,
+              model: resolved.model,
+            })
+          : null);
+
+      const audit = await auditReportProgress(
+        {
+          assignmentTitle,
+          reportText: fetched.text,
+          rubricItems,
+          tasks,
+        },
+        generator
+      );
+
+      res.status(200).json({
+        ...audit,
+        sourceType: fetched.sourceType,
+        sourceUrl: fetched.sourceUrl ?? null,
+        keySource: audit.mode === "ai" ? resolved.keySource : "heuristic",
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   const webDistDir = path.resolve(__dirname, "../../web/dist");
