@@ -186,13 +186,19 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await page
       .locator("#crud-modal-fields input[name='title']")
       .fill("Distributed Systems E2E");
-    await page.locator("#crud-modal-submit").click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().endsWith("/api/courses") && res.request().method() === "POST"
+      ),
+      page.locator("#crud-modal-submit").click(),
+    ]);
 
     const courseRow = page
       .locator("#hierarchy-tree button[data-action='toggle-course']")
       .filter({ hasText: code })
       .first();
-    await expect(courseRow).toBeVisible();
+    await expect(courseRow).toBeVisible({ timeout: 15_000 });
 
     // Create Topic via hover + button
     const courseWrapper = courseRow.locator("..");
@@ -569,6 +575,9 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       await pageA.reload();
 
       // Open Manage Members modal & create invite link
+      await expect(pageA.locator("#manage-members-btn")).toBeVisible({
+        timeout: 15_000,
+      });
       await pageA.locator("#manage-members-btn").click();
       await expect(pageA.locator("#crud-modal-backdrop")).toBeVisible();
       await expect(pageA.locator("#crud-modal-fields")).toContainText("Owner Syahmi");
