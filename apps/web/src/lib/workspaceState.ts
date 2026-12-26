@@ -29,10 +29,36 @@ export interface TopicNode {
   assignments: AssignmentNode[];
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarInitials: string;
+}
+
+export interface CourseMemberNode {
+  userId: string;
+  email: string;
+  name: string;
+  avatarInitials: string;
+  role: "OWNER" | "MEMBER";
+  joinedAt: string;
+}
+
+export interface CourseInviteNode {
+  id: string;
+  courseId: string;
+  email: string | null;
+  token: string;
+  createdAt: string;
+}
+
 export interface CourseNode {
   id: string;
   code: string;
   title: string;
+  role?: "OWNER" | "MEMBER";
+  members?: CourseMemberNode[];
   topics: TopicNode[];
 }
 

@@ -110,6 +110,18 @@ export class RealtimeClient {
     );
   }
 
+  setIdentity(identity: { userName: string; initials: string }): void {
+    this.userName = identity.userName;
+    this.initials = identity.initials;
+    this.socket.disconnect();
+    this.socket.connect();
+  }
+
+  disconnect(): void {
+    this.activeRoomId = null;
+    this.socket.disconnect();
+  }
+
   joinRoom(roomId: string | null): void {
     if (this.activeRoomId && this.activeRoomId !== roomId) {
       this.socket.emit("room:leave", { roomId: this.activeRoomId });

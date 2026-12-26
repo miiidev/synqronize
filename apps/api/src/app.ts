@@ -43,6 +43,21 @@ import {
   type UpdateSprintTaskInput,
   type UpdateTopicInput,
 } from "./lib/hierarchyRepo.js";
+import {
+  AuthServiceError,
+  buildClearSessionCookie,
+  buildSessionCookie,
+  computeInitials,
+  createNeonAuthService,
+  DEFAULT_NEON_AUTH_BASE_URL,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+  syncAuthenticatedUser,
+  verifySessionToken,
+  type AuthUser,
+  type NeonAuthService,
+} from "./lib/auth.js";
 import { checkDbConnection, prisma } from "./lib/prisma.js";
 
 export interface AppDeps {
@@ -56,6 +71,9 @@ export interface AppDeps {
   }) => AiGenerator | null;
   byokStore?: ByokStore;
   byokPing?: ByokPingFn;
+  authService?: NeonAuthService;
+  syncUser?: (input: { email: string; name: string }) => Promise<AuthUser>;
+  requireAuth?: boolean;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -107,6 +125,54 @@ export function createApp(deps: AppDeps = {}): Express {
       : createInMemoryByokStore());
   const byokPing = deps.byokPing ?? defaultByokPing;
   const aiGeneratorFactory = deps.aiGeneratorFactory ?? createVercelAiGenerator;
+  const authService = deps.authService ?? createNeonAuthService();
+  const requireAuth = deps.requireAuth ?? process.env.VITEST !== "true";
+  const syncUser =
+    deps.syncUser ??
+    (process.env.DATABASE_URL
+      ? (input: { email: string; name: string }) => syncAuthenticatedUser(prisma, input)
+      : async (input: { email: string; name: string }) => {
+          const email = input.email.trim().toLowerCase();
+          const name = input.name.trim() || email.split("@")[0] || "Student";
+          return {
+            id: `user-${Buffer.from(email).toString("base64url").slice(0, 12)}`,
+            email,
+            name,
+            avatarInitials: computeInitials(name, email),
+          };
+        });
+
+  const FALLBACK_TEST_USER: AuthUser = {
+    id: "test-user",
+    email: "test@synqronize.local",
+    name: "Test User",
+    avatarInitials: "TU",
+  };
+
+  function getRequestUser(req: express.Request): AuthUser | null {
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies[SESSION_COOKIE_NAME];
+    if (!token) return null;
+    return verifySessionToken(token);
+  }
+
+  function isSecureRequest(req: express.Request): boolean {
+    return (
+      req.secure ||
+      req.headers["x-forwarded-proto"] === "https" ||
+      process.env.NODE_ENV === "production"
+    );
+  }
+
+  function getRequestOrigin(req: express.Request): string {
+    const originHeader = req.headers.origin;
+    if (typeof originHeader === "string" && originHeader.startsWith("http")) {
+      return originHeader;
+    }
+    const host = req.headers.host ?? "localhost:3001";
+    const proto = isSecureRequest(req) ? "https" : "http";
+    return `${proto}://${host}`;
+  }
 
   app.use(cors());
   app.use(express.json({ limit: "10mb" }));
@@ -129,9 +195,146 @@ export function createApp(deps: AppDeps = {}): Express {
     });
   });
 
-  app.get("/api/courses", async (_req, res, next) => {
+  app.get("/api/auth/config", (_req, res) => {
+    res.json({ neonAuthBaseUrl: DEFAULT_NEON_AUTH_BASE_URL });
+  });
+
+  app.get("/api/auth/me", (req, res) => {
+    const user = getRequestUser(req);
+    res.json({ user });
+  });
+
+  app.post("/api/auth/sign-up", async (req, res, next) => {
     try {
-      const courses = await repo.listCourses();
+      const name = parseTrimmedString(req.body?.name, 80);
+      const email = parseTrimmedString(req.body?.email, 160)?.toLowerCase() ?? null;
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+      if (!name || !email || !email.includes("@")) {
+        res.status(400).json({ error: "Please enter your full name and a valid email." });
+        return;
+      }
+      if (password.length < 8) {
+        res.status(400).json({ error: "Password must be at least 8 characters." });
+        return;
+      }
+
+      const identity = await authService.signUpWithEmail({
+        name,
+        email,
+        password,
+        origin: getRequestOrigin(req),
+      });
+      const user = await syncUser({ email: identity.email, name: identity.name });
+      const token = signSessionToken(user);
+      res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
+      res.status(201).json({ user });
+    } catch (err) {
+      if (err instanceof AuthServiceError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post("/api/auth/sign-in", async (req, res, next) => {
+    try {
+      const email = parseTrimmedString(req.body?.email, 160)?.toLowerCase() ?? null;
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      if (!email || !password) {
+        res.status(400).json({ error: "Email and password are required." });
+        return;
+      }
+
+      const identity = await authService.signInWithEmail({
+        email,
+        password,
+        origin: getRequestOrigin(req),
+      });
+      const user = await syncUser({ email: identity.email, name: identity.name });
+      const token = signSessionToken(user);
+      res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
+      res.status(200).json({ user });
+    } catch (err) {
+      if (err instanceof AuthServiceError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post("/api/auth/exchange", async (req, res, next) => {
+    try {
+      const jwt = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+      if (!jwt) {
+        res.status(400).json({ error: "Auth token is required." });
+        return;
+      }
+      const identity = await authService.verifyNeonJwt(jwt);
+      const user = await syncUser({ email: identity.email, name: identity.name });
+      const token = signSessionToken(user);
+      res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
+      res.status(200).json({ user });
+    } catch (err) {
+      if (err instanceof AuthServiceError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post("/api/auth/sign-out", (req, res) => {
+    res.setHeader("Set-Cookie", buildClearSessionCookie(isSecureRequest(req)));
+    res.status(200).json({ ok: true });
+  });
+
+  app.get("/api/invites/:token", async (req, res, next) => {
+    try {
+      if (!repo.getInvitePreview) {
+        res.status(404).json({ error: "Invite not found." });
+        return;
+      }
+      const preview = await repo.getInvitePreview(req.params.token);
+      if (!preview) {
+        res.status(404).json({ error: "Invite link is invalid or expired." });
+        return;
+      }
+      res.json(preview);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Enforce authentication for all workspace API routes
+  app.use("/api", (req, res, next) => {
+    const user = getRequestUser(req);
+    if (user) {
+      (req as express.Request & { authUser?: AuthUser }).authUser = user;
+      next();
+      return;
+    }
+    if (!requireAuth) {
+      (req as express.Request & { authUser?: AuthUser }).authUser = FALLBACK_TEST_USER;
+      next();
+      return;
+    }
+    res.status(401).json({ error: "Sign in required." });
+  });
+
+  function resolveAuthUser(req: express.Request): AuthUser {
+    return (
+      (req as express.Request & { authUser?: AuthUser }).authUser ??
+      FALLBACK_TEST_USER
+    );
+  }
+
+  app.get("/api/courses", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      const courses = await repo.listCourses(requireAuth ? authUser.id : undefined);
       res.json(courses);
     } catch (err) {
       next(err);
@@ -140,6 +343,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/courses", async (req, res, next) => {
     try {
+      const authUser = resolveAuthUser(req);
       const code = parseTrimmedString(req.body?.code, 32);
       const title = parseTrimmedString(req.body?.title, 120);
 
@@ -148,18 +352,30 @@ export function createApp(deps: AppDeps = {}): Express {
         return;
       }
 
-      const course = await repo.createCourse({ code, title });
+      const course = await repo.createCourse({
+        code,
+        title,
+        ownerId: requireAuth ? authUser.id : undefined,
+      });
       res.status(201).json(course);
     } catch (err) {
       next(err);
     }
   });
 
-  app.post("/api/courses/seed", async (_req, res, next) => {
+  app.post("/api/courses/seed", async (req, res, next) => {
     try {
+      const authUser = resolveAuthUser(req);
+      if (repo.seedSampleCourse && requireAuth) {
+        const course = await repo.seedSampleCourse(authUser.id);
+        const courses = await repo.listCourses(authUser.id);
+        res.status(201).json({ course, courses });
+        return;
+      }
       const course = (await repo.createCourse({
         code: "CSCI 3302",
         title: "Distributed Systems",
+        ownerId: requireAuth ? authUser.id : undefined,
       })) as { id: string };
       const topic = (await repo.createTopic(course.id, {
         title: "Consensus & Fault Tolerance",
@@ -179,7 +395,7 @@ export function createApp(deps: AppDeps = {}): Express {
         weightPct: 15,
         status: "DONE",
       });
-      const courses = await repo.listCourses();
+      const courses = await repo.listCourses(requireAuth ? authUser.id : undefined);
       res.status(201).json({ course, topic, primaryAssignment, courses });
     } catch (err) {
       next(err);
@@ -225,12 +441,208 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.delete("/api/courses/:courseId", async (req, res, next) => {
     try {
+      const authUser = resolveAuthUser(req);
+      if (requireAuth && repo.getCourseMembership) {
+        const membership = await repo.getCourseMembership(
+          req.params.courseId,
+          authUser.id
+        );
+        if (!membership) {
+          res.status(404).json({ error: "Course not found." });
+          return;
+        }
+        if (membership.role !== "OWNER") {
+          res.status(403).json({ error: "Only the course owner can delete this course." });
+          return;
+        }
+      }
+
       const deleted = await repo.deleteCourse(req.params.courseId);
       if (!deleted) {
         res.status(404).json({ error: "Course not found." });
         return;
       }
       res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/courses/:courseId/members", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.getCourseMembership || !repo.listCourseMembersAndInvites) {
+        res.json({ members: [], invites: [] });
+        return;
+      }
+      const membership = await repo.getCourseMembership(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!membership) {
+        res.status(403).json({ error: "You do not have access to this course." });
+        return;
+      }
+      const data = await repo.listCourseMembersAndInvites(req.params.courseId);
+      if (!data) {
+        res.status(404).json({ error: "Course not found." });
+        return;
+      }
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/courses/:courseId/members", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.getCourseMembership || !repo.addCourseMemberByEmail) {
+        res.status(501).json({ error: "Membership is not configured." });
+        return;
+      }
+      const membership = await repo.getCourseMembership(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!membership || membership.role !== "OWNER") {
+        res.status(403).json({ error: "Only the course owner can add members." });
+        return;
+      }
+      const email = parseTrimmedString(req.body?.email, 160)?.toLowerCase() ?? null;
+      if (!email || !email.includes("@")) {
+        res.status(400).json({ error: "Please enter a valid email address." });
+        return;
+      }
+
+      const result = await repo.addCourseMemberByEmail(
+        req.params.courseId,
+        email,
+        authUser.id
+      );
+      if (!result) {
+        res.status(404).json({ error: "Course not found." });
+        return;
+      }
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/courses/:courseId/members/:userId", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.getCourseMembership || !repo.removeCourseMember) {
+        res.status(501).json({ error: "Membership is not configured." });
+        return;
+      }
+      const membership = await repo.getCourseMembership(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!membership) {
+        res.status(403).json({ error: "You do not have access to this course." });
+        return;
+      }
+      const isSelf = req.params.userId === authUser.id;
+      if (membership.role !== "OWNER" && !isSelf) {
+        res.status(403).json({ error: "Only the course owner can remove other members." });
+        return;
+      }
+
+      const outcome = await repo.removeCourseMember(
+        req.params.courseId,
+        req.params.userId
+      );
+      if (outcome === "last_owner") {
+        res.status(400).json({ error: "Cannot remove the sole course owner." });
+        return;
+      }
+      if (outcome === "not_found") {
+        res.status(404).json({ error: "Member not found." });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/courses/:courseId/invites", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.getCourseMembership || !repo.createCourseInviteLink) {
+        res.status(501).json({ error: "Invites are not configured." });
+        return;
+      }
+      const membership = await repo.getCourseMembership(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!membership || membership.role !== "OWNER") {
+        res.status(403).json({ error: "Only the course owner can create invite links." });
+        return;
+      }
+      const invite = await repo.createCourseInviteLink(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!invite) {
+        res.status(404).json({ error: "Course not found." });
+        return;
+      }
+      res.status(201).json({
+        invite,
+        invitePath: `/?invite=${invite.token}`,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/courses/:courseId/invites/:inviteId", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.getCourseMembership || !repo.revokeCourseInvite) {
+        res.status(501).json({ error: "Invites are not configured." });
+        return;
+      }
+      const membership = await repo.getCourseMembership(
+        req.params.courseId,
+        authUser.id
+      );
+      if (!membership || membership.role !== "OWNER") {
+        res.status(403).json({ error: "Only the course owner can revoke invites." });
+        return;
+      }
+      const revoked = await repo.revokeCourseInvite(
+        req.params.courseId,
+        req.params.inviteId
+      );
+      if (!revoked) {
+        res.status(404).json({ error: "Invite not found." });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/invites/:token/accept", async (req, res, next) => {
+    try {
+      const authUser = resolveAuthUser(req);
+      if (!repo.acceptInvite) {
+        res.status(501).json({ error: "Invites are not configured." });
+        return;
+      }
+      const accepted = await repo.acceptInvite(req.params.token, authUser.id);
+      if (!accepted) {
+        res.status(404).json({ error: "Invite link is invalid or expired." });
+        return;
+      }
+      res.status(200).json(accepted);
     } catch (err) {
       next(err);
     }
@@ -654,8 +1066,9 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.get("/api/byok/keys", async (req, res, next) => {
     try {
-      const userId =
-        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
           ? req.headers["x-user-id"].trim()
           : "default-user";
       const keys = await byokStore.listKeys(userId);
@@ -667,8 +1080,9 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/byok/keys", async (req, res, next) => {
     try {
-      const userId =
-        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
           ? req.headers["x-user-id"].trim()
           : "default-user";
       const provider = parseByokProvider(req.body?.provider);
@@ -694,8 +1108,9 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.delete("/api/byok/keys/:provider", async (req, res, next) => {
     try {
-      const userId =
-        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
           ? req.headers["x-user-id"].trim()
           : "default-user";
       const provider = parseByokProvider(req.params.provider);
@@ -716,8 +1131,9 @@ export function createApp(deps: AppDeps = {}): Express {
   });
 
   app.post("/api/byok/test", async (req, res) => {
-    const userId =
-      typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+    const userId = requireAuth
+      ? resolveAuthUser(req).id
+      : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
         ? req.headers["x-user-id"].trim()
         : "default-user";
     const provider = parseByokProvider(req.body?.provider);
@@ -769,8 +1185,9 @@ export function createApp(deps: AppDeps = {}): Express {
         ? req.body.teamMembers.filter((m: unknown): m is string => typeof m === "string")
         : [];
 
-      const userId =
-        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
           ? req.headers["x-user-id"].trim()
           : "default-user";
 
@@ -848,8 +1265,9 @@ export function createApp(deps: AppDeps = {}): Express {
           )
         : [];
 
-      const userId =
-        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
           ? req.headers["x-user-id"].trim()
           : "default-user";
 

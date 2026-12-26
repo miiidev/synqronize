@@ -7,6 +7,31 @@ function uniqueCode(): string {
     .toUpperCase()}`;
 }
 
+function uniqueEmail(prefix = "e2e"): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@synqronize.test`;
+}
+
+async function signUpAndEnterWorkspace(
+  page: Page,
+  displayName = "Syahmi Test",
+  email = uniqueEmail()
+): Promise<{ email: string; name: string }> {
+  await page.goto("/");
+  await expect(page.locator("#auth-card")).toBeVisible({ timeout: 15_000 });
+  await page.locator("#auth-card button[data-auth-mode='signup']").click();
+  await page.locator("#auth-form input[name='name']").fill(displayName);
+  await page.locator("#auth-form input[name='email']").fill(email);
+  await page.locator("#auth-form input[name='password']").fill("E2ePass1234!");
+  await page.locator("#auth-submit-btn").click();
+  await expect(page.locator("#app-shell-container")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator("#api-health-pill")).toHaveText("API · Live", {
+    timeout: 15_000,
+  });
+  return { email, name: displayName };
+}
+
 async function cleanupCoursesByPrefix(
   request: APIRequestContext,
   prefix: string
@@ -85,15 +110,7 @@ async function selectAssignmentInSidebar(
 }
 
 test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
-  const createdPrefixes: string[] = [];
-
-  test.afterEach(async ({ request }) => {
-    for (const prefix of createdPrefixes.splice(0)) {
-      await cleanupCoursesByPrefix(request, prefix);
-    }
-  });
-
-  test("1. Desktop 3-pane shell, API health, PWA assets, and pane collapse persistence", async ({
+  test("1. Hard Sign-In Wall (Neon Auth), Desktop 3-pane shell, PWA assets & Sign Out", async ({
     page,
     request,
   }) => {
@@ -104,10 +121,17 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     });
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
+    // Unauthenticated API access must be blocked with 401
+    const unauthCourses = await request.get("/api/courses");
+    expect(unauthCourses.status()).toBe(401);
+
+    // Unauthenticated browser sees sign-in wall, not workspace
     await page.goto("/");
-    await expect(page.locator("#api-health-pill")).toHaveText("API · Live", {
-      timeout: 15_000,
-    });
+    await expect(page.locator("#auth-card")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#app-shell-container")).toBeHidden();
+
+    await signUpAndEnterWorkspace(page, "Syahmi Judge");
+    await expect(page.locator("#user-display-name")).toHaveText("Syahmi Judge");
 
     // Verify PWA manifest & service worker headers
     const manifestRes = await request.get("/manifest.webmanifest");
@@ -126,6 +150,9 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await expect(page.locator("#pane-right")).toBeHidden();
 
     await page.reload();
+    await expect(page.locator("#app-shell-container")).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator("#pane-left")).toBeHidden();
     await expect(page.locator("#pane-right")).toBeHidden();
 
@@ -135,6 +162,11 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await expect(page.locator("#pane-left")).toBeVisible();
     await expect(page.locator("#pane-right")).toBeVisible();
 
+    // Sign out returns to auth wall
+    await page.locator("button[data-action='sign-out']").click();
+    await expect(page.locator("#auth-card")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#app-shell-container")).toBeHidden();
+
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
@@ -143,11 +175,9 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     page,
   }) => {
     const code = uniqueCode();
-    createdPrefixes.push(code);
     const xssTitle = `<img src=x onerror="window.__xss=1"> ${code}`;
 
-    await page.goto("/");
-    await expect(page.locator("#api-health-pill")).toHaveText("API · Live");
+    await signUpAndEnterWorkspace(page, "Hierarchy Tester");
 
     // Create Course via UI modal
     await page.locator("button[data-action='new-course']").first().click();
@@ -251,26 +281,28 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
 
   test("3. Conflict-free calendar sync, overlapping conflict detection & .ics export", async ({
     page,
-    request,
   }) => {
     const code = uniqueCode();
-    createdPrefixes.push(code);
+    await signUpAndEnterWorkspace(page, "Calendar Tester");
     const { topicId, assignmentId } = await createCourseHierarchyViaApi(
-      request,
+      page.request,
       code
     );
 
     // Create overlapping assignment (15:30 vs 15:00 UTC on 2026-11-15)
-    const overlapRes = await request.post(`/api/topics/${topicId}/assignments`, {
-      data: {
-        title: `Overlap ${code}`,
-        dueAt: "2026-11-15T15:30:00.000Z",
-        weightPct: 10,
-      },
-    });
+    const overlapRes = await page.request.post(
+      `/api/topics/${topicId}/assignments`,
+      {
+        data: {
+          title: `Overlap ${code}`,
+          dueAt: "2026-11-15T15:30:00.000Z",
+          weightPct: 10,
+        },
+      }
+    );
     expect(overlapRes.status()).toBe(201);
 
-    await page.goto("/");
+    await page.reload();
     await selectAssignmentInSidebar(page, code, `Assignment ${code}`);
 
     // Conflict badge & GCal link should appear
@@ -286,7 +318,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     );
 
     // Export .ics endpoint check
-    const icsRes = await request.get(
+    const icsRes = await page.request.get(
       `/api/calendar/export.ics?assignmentId=${encodeURIComponent(assignmentId)}`
     );
     expect(icsRes.status()).toBe(200);
@@ -294,23 +326,39 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     const icsBody = await icsRes.text();
     expect(icsBody).toContain("BEGIN:VCALENDAR");
     expect(icsBody).toContain(`Assignment ${code}`);
+
+    await cleanupCoursesByPrefix(page.request, code);
   });
 
   test("4. Real-time collaboration across two simultaneous browser pages (Presence, Live Doc, Canvas, Chat)", async ({
     browser,
-    request,
   }) => {
     const code = uniqueCode();
-    createdPrefixes.push(code);
-    await createCourseHierarchyViaApi(request, code);
-
     const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pageA = await contextA.newPage();
     const pageB = await contextB.newPage();
 
     try {
-      await Promise.all([pageA.goto("/"), pageB.goto("/")]);
+      await Promise.all([
+        signUpAndEnterWorkspace(pageA, "Syahmi Alpha"),
+        signUpAndEnterWorkspace(pageB, "Aina Beta"),
+      ]);
+
+      const { courseId } = await createCourseHierarchyViaApi(pageA.request, code);
+      const invRes = await pageA.request.post(`/api/courses/${courseId}/invites`, {
+        data: {},
+      });
+      expect(invRes.status()).toBe(201);
+      const invData = (await invRes.json()) as { invite: { token: string } };
+
+      const acceptRes = await pageB.request.post(
+        `/api/invites/${invData.invite.token}/accept`,
+        { data: {} }
+      );
+      expect(acceptRes.status()).toBe(200);
+
+      await Promise.all([pageA.reload(), pageB.reload()]);
       await Promise.all([
         selectAssignmentInSidebar(pageA, code, `Assignment ${code}`),
         selectAssignmentInSidebar(pageB, code, `Assignment ${code}`),
@@ -364,6 +412,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
 
       await pageA.locator("button[data-action='canvas-clear']").click();
       await expect(pageA.locator("[data-canvas-node]")).toHaveCount(0);
+      await cleanupCoursesByPrefix(pageA.request, code);
     } finally {
       await contextA.close();
       await contextB.close();
@@ -372,16 +421,15 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
 
   test("5. AI Brief Parsing, Workload Split, Catch-Up Summary & 400 validation edge case", async ({
     page,
-    request,
   }) => {
     const code = uniqueCode();
-    createdPrefixes.push(code);
-    await createCourseHierarchyViaApi(request, code);
+    await signUpAndEnterWorkspace(page, "AI Tester");
+    await createCourseHierarchyViaApi(page.request, code);
 
-    const badAi = await request.post("/api/ai/parse-brief", { data: {} });
+    const badAi = await page.request.post("/api/ai/parse-brief", { data: {} });
     expect(badAi.status()).toBe(400);
 
-    await page.goto("/");
+    await page.reload();
     await selectAssignmentInSidebar(page, code, `Assignment ${code}`);
 
     // Brief & Specs tab
@@ -443,13 +491,13 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await expect(page.locator("#catch-up-card")).toContainText("Decisions:");
     await page.locator("button[data-action='close-catch-up']").click();
     await expect(page.locator("#catch-up-card")).toBeHidden();
+    await cleanupCoursesByPrefix(page.request, code);
   });
 
   test("6. BYOK Multi-Provider AI settings, zero raw-key leakage, and revoke", async ({
     page,
-    request,
   }) => {
-    await page.goto("/");
+    await signUpAndEnterWorkspace(page, "BYOK Tester");
     const rawSecret = "sk-e2e-secret-key-99998888";
 
     await page.locator("button[data-action='byok-settings']").click();
@@ -468,9 +516,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     );
 
     // Verify server never leaks raw key
-    const keysRes = await request.get("/api/byok/keys", {
-      headers: { "X-User-Id": "user-syahmi" },
-    });
+    const keysRes = await page.request.get("/api/byok/keys");
     expect(keysRes.status()).toBe(200);
     const keysText = await keysRes.text();
     expect(keysText).not.toContain(rawSecret);
@@ -489,8 +535,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     context,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/");
-    await expect(page.locator("#api-health-pill")).toHaveText("API · Live");
+    await signUpAndEnterWorkspace(page, "Mobile Tester");
 
     // Switch mobile panes via bottom bar
     await page.locator("button[data-mobile-pane='hierarchy']").click();
@@ -507,5 +552,59 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await expect(page.locator("#api-health-pill")).toHaveText("PWA Offline");
 
     await context.setOffline(false);
+  });
+
+  test("8. Course Membership, Strict Isolation, Add by Email & Invite Link Flow", async ({
+    browser,
+  }) => {
+    const code = uniqueCode();
+    const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+
+    try {
+      await signUpAndEnterWorkspace(pageA, "Owner Syahmi");
+      await createCourseHierarchyViaApi(pageA.request, code);
+      await pageA.reload();
+
+      // Open Manage Members modal & create invite link
+      await pageA.locator("#manage-members-btn").click();
+      await expect(pageA.locator("#crud-modal-backdrop")).toBeVisible();
+      await expect(pageA.locator("#crud-modal-fields")).toContainText("Owner Syahmi");
+
+      const [invResp] = await Promise.all([
+        pageA.waitForResponse(
+          (res) => res.url().includes("/invites") && res.request().method() === "POST"
+        ),
+        pageA.locator("button[data-action='copy-invite-link']").click(),
+      ]);
+      const invJson = (await invResp.json()) as { invitePath: string };
+
+      // User B visits invite link before signing up -> sees invite banner -> signs up -> auto-joins course
+      await pageB.goto(invJson.invitePath);
+      await expect(pageB.locator("#auth-invite-banner")).toContainText(code, {
+        timeout: 15_000,
+      });
+
+      await pageB.locator("#auth-card button[data-auth-mode='signup']").click();
+      await pageB.locator("#auth-form input[name='name']").fill("Teammate Aina");
+      await pageB.locator("#auth-form input[name='email']").fill(uniqueEmail("aina"));
+      await pageB.locator("#auth-form input[name='password']").fill("E2ePass1234!");
+      await pageB.locator("#auth-submit-btn").click();
+
+      await expect(pageB.locator("#app-shell-container")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(pageB.locator("#hierarchy-tree")).toContainText(code, {
+        timeout: 15_000,
+      });
+      await expect(pageB.locator("#manage-members-btn")).toContainText("Team · 2");
+
+      await cleanupCoursesByPrefix(pageA.request, code);
+    } finally {
+      await contextA.close();
+      await contextB.close();
+    }
   });
 });

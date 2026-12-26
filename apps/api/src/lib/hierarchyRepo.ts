@@ -1,11 +1,39 @@
+import crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 
 export const ASSIGNMENT_STATUSES = ["TODO", "IN_PROGRESS", "DONE"] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+export type CourseMemberRole = "OWNER" | "MEMBER";
+
+export interface CourseMemberDto {
+  userId: string;
+  email: string;
+  name: string;
+  avatarInitials: string;
+  role: CourseMemberRole;
+  joinedAt: string;
+}
+
+export interface CourseInviteDto {
+  id: string;
+  courseId: string;
+  email: string | null;
+  token: string;
+  createdAt: string;
+}
+
+export interface InvitePreviewDto {
+  token: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  invitedEmail: string | null;
+}
 
 export interface CreateCourseInput {
   code: string;
   title: string;
+  ownerId?: string;
 }
 
 export interface UpdateCourseInput {
@@ -56,7 +84,7 @@ export interface UpdateSprintTaskInput {
 }
 
 export interface HierarchyRepository {
-  listCourses(): Promise<unknown[]>;
+  listCourses(userId?: string): Promise<unknown[]>;
   createCourse(input: CreateCourseInput): Promise<unknown>;
   updateCourse(courseId: string, input: UpdateCourseInput): Promise<unknown | null>;
   deleteCourse(courseId: string): Promise<boolean>;
@@ -79,6 +107,37 @@ export interface HierarchyRepository {
     input: UpdateSprintTaskInput
   ): Promise<unknown | null>;
   deleteSprintTask(taskId: string): Promise<boolean>;
+  getCourseMembership?(
+    courseId: string,
+    userId: string
+  ): Promise<{ role: CourseMemberRole } | null>;
+  listCourseMembersAndInvites?(
+    courseId: string
+  ): Promise<{ members: CourseMemberDto[]; invites: CourseInviteDto[] } | null>;
+  addCourseMemberByEmail?(
+    courseId: string,
+    email: string,
+    invitedById: string
+  ): Promise<
+    | { status: "added"; member: CourseMemberDto }
+    | { status: "invited"; invite: CourseInviteDto }
+    | null
+  >;
+  createCourseInviteLink?(
+    courseId: string,
+    invitedById: string
+  ): Promise<CourseInviteDto | null>;
+  getInvitePreview?(token: string): Promise<InvitePreviewDto | null>;
+  acceptInvite?(
+    token: string,
+    userId: string
+  ): Promise<{ courseId: string; courseCode: string; courseTitle: string } | null>;
+  removeCourseMember?(
+    courseId: string,
+    targetUserId: string
+  ): Promise<"removed" | "last_owner" | "not_found">;
+  revokeCourseInvite?(courseId: string, inviteId: string): Promise<boolean>;
+  seedSampleCourse?(ownerId: string): Promise<unknown>;
 }
 
 const ASSIGNMENT_INCLUDE = {
@@ -97,25 +156,88 @@ const COURSE_TREE_INCLUDE = {
       },
     },
   },
+  members: {
+    orderBy: { joinedAt: "asc" as const },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          avatarInitials: true,
+        },
+      },
+    },
+  },
 };
+
+function serializeCourse<
+  T extends {
+    ownerId?: string | null;
+    members?: Array<{
+      userId: string;
+      role: string;
+      joinedAt: Date;
+      user: { id: string; email: string; name: string; avatarInitials: string };
+    }>;
+  }
+>(course: T, userId?: string) {
+  const members: CourseMemberDto[] = (course.members ?? []).map((m) => ({
+    userId: m.userId,
+    email: m.user.email,
+    name: m.user.name,
+    avatarInitials: m.user.avatarInitials,
+    role: (m.role === "OWNER" ? "OWNER" : "MEMBER") as CourseMemberRole,
+    joinedAt: m.joinedAt.toISOString(),
+  }));
+  const myMember = userId ? members.find((m) => m.userId === userId) : undefined;
+  const role: CourseMemberRole =
+    myMember?.role ?? (userId && course.ownerId === userId ? "OWNER" : "MEMBER");
+  return {
+    ...course,
+    role,
+    members,
+  };
+}
 
 export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyRepository {
   return {
-    async listCourses() {
-      return prisma.course.findMany({
+    async listCourses(userId) {
+      const rows = await prisma.course.findMany({
+        where: userId
+          ? {
+              OR: [
+                { ownerId: userId },
+                { members: { some: { userId } } },
+              ],
+            }
+          : undefined,
         orderBy: { createdAt: "asc" },
         include: COURSE_TREE_INCLUDE,
       });
+      return rows.map((row) => serializeCourse(row, userId));
     },
 
     async createCourse(input) {
-      return prisma.course.create({
+      const created = await prisma.course.create({
         data: {
           code: input.code,
           title: input.title,
+          ownerId: input.ownerId ?? null,
+          ...(input.ownerId
+            ? {
+                members: {
+                  create: {
+                    userId: input.ownerId,
+                    role: "OWNER",
+                  },
+                },
+              }
+            : {}),
         },
         include: COURSE_TREE_INCLUDE,
       });
+      return serializeCourse(created, input.ownerId);
     },
 
     async updateCourse(courseId, input) {
@@ -282,6 +404,294 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
 
       await prisma.sprintTask.delete({ where: { id: taskId } });
       return true;
+    },
+
+    async getCourseMembership(courseId, userId) {
+      const course = await prisma.course.findUnique({
+        where: { id: courseId },
+        select: { ownerId: true },
+      });
+      if (!course) return null;
+      const member = await prisma.courseMember.findUnique({
+        where: { courseId_userId: { courseId, userId } },
+        select: { role: true },
+      });
+      if (member) {
+        return { role: member.role === "OWNER" ? "OWNER" : "MEMBER" };
+      }
+      if (course.ownerId === userId) {
+        return { role: "OWNER" };
+      }
+      return null;
+    },
+
+    async listCourseMembersAndInvites(courseId) {
+      const course = await prisma.course.findUnique({
+        where: { id: courseId },
+        select: { id: true },
+      });
+      if (!course) return null;
+
+      const [memberRows, inviteRows] = await Promise.all([
+        prisma.courseMember.findMany({
+          where: { courseId },
+          orderBy: { joinedAt: "asc" },
+          include: {
+            user: {
+              select: { id: true, email: true, name: true, avatarInitials: true },
+            },
+          },
+        }),
+        prisma.courseInvite.findMany({
+          where: { courseId, acceptedAt: null },
+          orderBy: { createdAt: "desc" },
+        }),
+      ]);
+
+      return {
+        members: memberRows.map((m) => ({
+          userId: m.userId,
+          email: m.user.email,
+          name: m.user.name,
+          avatarInitials: m.user.avatarInitials,
+          role: m.role === "OWNER" ? "OWNER" : "MEMBER",
+          joinedAt: m.joinedAt.toISOString(),
+        })),
+        invites: inviteRows.map((inv) => ({
+          id: inv.id,
+          courseId: inv.courseId,
+          email: inv.email,
+          token: inv.token,
+          createdAt: inv.createdAt.toISOString(),
+        })),
+      };
+    },
+
+    async addCourseMemberByEmail(courseId, rawEmail, invitedById) {
+      const course = await prisma.course.findUnique({
+        where: { id: courseId },
+        select: { id: true },
+      });
+      if (!course) return null;
+
+      const email = rawEmail.trim().toLowerCase();
+      const existingUser = await prisma.user.findUnique({ where: { email } });
+
+      if (existingUser) {
+        const existingMember = await prisma.courseMember.findUnique({
+          where: { courseId_userId: { courseId, userId: existingUser.id } },
+        });
+        const member =
+          existingMember ??
+          (await prisma.courseMember.create({
+            data: { courseId, userId: existingUser.id, role: "MEMBER" },
+          }));
+
+        return {
+          status: "added",
+          member: {
+            userId: existingUser.id,
+            email: existingUser.email,
+            name: existingUser.name,
+            avatarInitials: existingUser.avatarInitials,
+            role: member.role === "OWNER" ? "OWNER" : "MEMBER",
+            joinedAt: member.joinedAt.toISOString(),
+          },
+        };
+      }
+
+      const existingInvite = await prisma.courseInvite.findFirst({
+        where: { courseId, email, acceptedAt: null },
+      });
+      const invite =
+        existingInvite ??
+        (await prisma.courseInvite.create({
+          data: {
+            courseId,
+            email,
+            token: crypto.randomBytes(16).toString("hex"),
+            invitedById,
+          },
+        }));
+
+      return {
+        status: "invited",
+        invite: {
+          id: invite.id,
+          courseId: invite.courseId,
+          email: invite.email,
+          token: invite.token,
+          createdAt: invite.createdAt.toISOString(),
+        },
+      };
+    },
+
+    async createCourseInviteLink(courseId, invitedById) {
+      const course = await prisma.course.findUnique({
+        where: { id: courseId },
+        select: { id: true },
+      });
+      if (!course) return null;
+
+      const existing = await prisma.courseInvite.findFirst({
+        where: { courseId, email: null, acceptedAt: null },
+        orderBy: { createdAt: "desc" },
+      });
+      const invite =
+        existing ??
+        (await prisma.courseInvite.create({
+          data: {
+            courseId,
+            email: null,
+            token: crypto.randomBytes(16).toString("hex"),
+            invitedById,
+          },
+        }));
+
+      return {
+        id: invite.id,
+        courseId: invite.courseId,
+        email: invite.email,
+        token: invite.token,
+        createdAt: invite.createdAt.toISOString(),
+      };
+    },
+
+    async getInvitePreview(token) {
+      const invite = await prisma.courseInvite.findUnique({
+        where: { token },
+        include: {
+          course: { select: { id: true, code: true, title: true } },
+        },
+      });
+      if (!invite) return null;
+      return {
+        token: invite.token,
+        courseId: invite.course.id,
+        courseCode: invite.course.code,
+        courseTitle: invite.course.title,
+        invitedEmail: invite.email,
+      };
+    },
+
+    async acceptInvite(token, userId) {
+      const invite = await prisma.courseInvite.findUnique({
+        where: { token },
+        include: {
+          course: { select: { id: true, code: true, title: true } },
+        },
+      });
+      if (!invite) return null;
+
+      await prisma.courseMember.upsert({
+        where: { courseId_userId: { courseId: invite.courseId, userId } },
+        update: {},
+        create: {
+          courseId: invite.courseId,
+          userId,
+          role: "MEMBER",
+        },
+      });
+
+      if (invite.email && !invite.acceptedAt) {
+        await prisma.courseInvite.update({
+          where: { id: invite.id },
+          data: { acceptedAt: new Date() },
+        });
+      }
+
+      return {
+        courseId: invite.course.id,
+        courseCode: invite.course.code,
+        courseTitle: invite.course.title,
+      };
+    },
+
+    async removeCourseMember(courseId, targetUserId) {
+      const member = await prisma.courseMember.findUnique({
+        where: { courseId_userId: { courseId, userId: targetUserId } },
+      });
+      if (!member) return "not_found";
+
+      if (member.role === "OWNER") {
+        const ownerCount = await prisma.courseMember.count({
+          where: { courseId, role: "OWNER" },
+        });
+        if (ownerCount <= 1) return "last_owner";
+      }
+
+      await prisma.courseMember.delete({
+        where: { courseId_userId: { courseId, userId: targetUserId } },
+      });
+      return "removed";
+    },
+
+    async revokeCourseInvite(courseId, inviteId) {
+      const invite = await prisma.courseInvite.findFirst({
+        where: { id: inviteId, courseId },
+      });
+      if (!invite) return false;
+      await prisma.courseInvite.delete({ where: { id: inviteId } });
+      return true;
+    },
+
+    async seedSampleCourse(ownerId) {
+      const created = await prisma.course.create({
+        data: {
+          code: "CS401",
+          title: "Distributed Systems",
+          ownerId,
+          members: {
+            create: {
+              userId: ownerId,
+              role: "OWNER",
+            },
+          },
+          topics: {
+            create: {
+              title: "Week 4: Raft Consensus & Leader Election",
+              order: 1,
+              assignments: {
+                create: {
+                  title: "Lab 3: Fault-Tolerant Raft Cluster",
+                  description:
+                    "Implement RequestVote, AppendEntries, and split-brain recovery.",
+                  weightPct: 25,
+                  status: "IN_PROGRESS",
+                  dueAt: new Date(Date.now() + 5 * 86_400_000),
+                  sprintTasks: {
+                    create: [
+                      {
+                        title: "Implement RequestVote RPC handler",
+                        assignee: "Owner",
+                        estimatedHours: 4,
+                        priority: "HIGH",
+                        completed: true,
+                      },
+                      {
+                        title: "Handle AppendEntries heartbeat & log sync",
+                        assignee: "Teammate",
+                        estimatedHours: 5,
+                        priority: "HIGH",
+                        completed: false,
+                      },
+                      {
+                        title: "Add network partition chaos tests",
+                        assignee: "Owner",
+                        estimatedHours: 3,
+                        priority: "MEDIUM",
+                        completed: false,
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+        include: COURSE_TREE_INCLUDE,
+      });
+      return serializeCourse(created, ownerId);
     },
   };
 }

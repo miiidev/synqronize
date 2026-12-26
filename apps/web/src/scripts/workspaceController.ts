@@ -35,24 +35,37 @@ import {
   parseTeamMembersInput,
 } from "../lib/sprintView.js";
 import {
+  acceptInviteApi,
+  addCourseMemberByEmail,
   createAssignment,
   createCourse,
+  createCourseInviteLink,
   createSprintTasks,
   createTopic,
   deleteAssignment,
   deleteCourse,
   deleteSprintTask,
   deleteTopic,
+  exchangeNeonTokenApi,
+  fetchAuthConfig,
   fetchCatchUpSummary,
+  fetchCourseMembers,
   fetchCourses,
+  fetchCurrentUser,
   fetchHealth,
+  fetchInvitePreview,
   getIcsExportUrl,
   listByokKeys,
   parseAssignmentBrief,
   rebalanceWorkload,
+  removeCourseMember,
+  revokeCourseInvite,
   revokeServerByokKey,
   saveServerByokKey,
   seedSampleWorkspaceApi,
+  signInWithEmailApi,
+  signOutApi,
+  signUpWithEmailApi,
   testByokKey,
   updateAssignment,
   updateCourse,
@@ -71,6 +84,9 @@ import {
   toggleIdInList,
   type AssignmentNode,
   type AssignmentStatus,
+  type AuthUser,
+  type CourseInviteNode,
+  type CourseMemberNode,
   type CourseNode,
   type MobilePane,
   type TopicNode,
@@ -91,6 +107,7 @@ type ModalMode =
   | { kind: "create-assignment"; topicId: string }
   | { kind: "edit-assignment"; assignment: AssignmentNode }
   | { kind: "byok-settings" }
+  | { kind: "manage-members"; course: CourseNode }
   | { kind: "confirm-delete"; entityType: "course" | "topic" | "assignment"; id: string; label: string };
 
 function escapeHtml(value: string): string {
@@ -168,6 +185,12 @@ export function initWorkspace(): void {
   ) {
     return;
   }
+
+  let currentUser: AuthUser | null = null;
+  let authMode: "signin" | "signup" = "signin";
+  let neonAuthBaseUrl = "";
+  let currentMembers: CourseMemberNode[] = [];
+  let currentInvites: CourseInviteNode[] = [];
 
   const cachedCourses = loadCachedCourses(window.localStorage);
   let courses: CourseNode[] = cachedCourses ?? [];
@@ -359,7 +382,7 @@ export function initWorkspace(): void {
         renderChat();
       },
     },
-    { userName: "Syahmi J.", initials: "SJ" }
+    { userName: "Student", initials: "ST" }
   );
 
   function persistState(next: WorkspacePersistedState): void {
@@ -586,6 +609,7 @@ export function initWorkspace(): void {
                 <span class="truncate">${escapeHtml(course.title)}</span>
               </button>
               <div class="hidden items-center gap-0.5 group-hover:flex">
+                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="rounded px-1 text-[10px] font-semibold text-[#4338ca] hover:bg-[#eef2ff]">Team</button>
                 <button type="button" title="Add topic" data-action="new-topic" data-course-id="${escapeHtml(course.id)}" class="rounded px-1 text-[11px] font-semibold text-[#4338ca] hover:bg-[#eef2ff]">+</button>
                 <button type="button" title="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="rounded px-1 text-[10px] text-[#475569] hover:bg-white">✎</button>
                 <button type="button" title="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="rounded px-1 text-[10px] text-[#94a3b8] hover:text-[#b91c1c]">✕</button>
@@ -623,6 +647,17 @@ export function initWorkspace(): void {
     }
 
     const selected = findSelectedContext();
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    const activeCourse = selected?.course ?? courses[0] ?? null;
+    if (manageMembersBtn) {
+      if (activeCourse) {
+        const count = activeCourse.members?.length ?? 1;
+        manageMembersBtn.textContent = `Team · ${count}`;
+        manageMembersBtn.classList.remove("hidden");
+      } else {
+        manageMembersBtn.classList.add("hidden");
+      }
+    }
 
     if (!selected) {
       centerHeaderEl!.innerHTML = `
@@ -631,23 +666,29 @@ export function initWorkspace(): void {
         <span class="font-semibold text-[#0f172a]">Workspace Overview</span>
       `;
       centerBodyEl!.innerHTML = `
-        <div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#e5e7eb] bg-[#f8f9fb] p-10 text-center">
-          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eef2ff] text-base font-bold text-[#4338ca]">✦</div>
-          <h1 class="mt-4 text-lg font-bold text-[#0f172a]">Select or create an Assignment</h1>
-          <p class="mt-1.5 max-w-md text-xs text-[#475569]">
-            Organize your coursework under <strong>Courses → Topics → Assignments</strong> in the left sidebar to manage rubrics, briefs, live docs, and schedules.
+        <div class="mx-auto mt-10 max-w-lg rounded-2xl border border-dashed border-[#e5e7eb] bg-[#f8f9fb] p-10 text-center">
+          <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-[#eef2ff] text-base font-bold text-[#4338ca]">✦</div>
+          <h1 class="mt-4 text-lg font-bold text-[#0f172a]">Welcome${currentUser ? `, ${escapeHtml(currentUser.name)}` : ""}!</h1>
+          <p class="mt-1.5 text-xs text-[#475569]">
+            Create your first course or load a sample Distributed Systems workspace to start collaborating with your team.
           </p>
           <div class="mt-5 flex flex-wrap justify-center gap-2.5">
             <button type="button" data-action="new-course" class="rounded-lg bg-[#4338ca] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#3730a3]">
-              + New Course
+              + Add Course
             </button>
             <button type="button" data-action="seed-sample" class="rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-3.5 py-2 text-xs font-semibold text-[#4338ca] hover:bg-white">
-              ✦ Seed Sample Workspace
+              ✦ Load Sample Course
             </button>
           </div>
         </div>
       `;
       return;
+    }
+
+    if (selected.course.members && selected.course.members.length > 0) {
+      teamMembersRaw = selected.course.members.map((m) => m.name).join(", ");
+    } else if (currentUser) {
+      teamMembersRaw = currentUser.name;
     }
 
     const { course, topic, assignment } = selected;
@@ -1371,6 +1412,10 @@ export function initWorkspace(): void {
         </div>
         <p id="byok-ping-status" class="hidden text-xs"></p>
       `;
+    } else if (mode.kind === "manage-members") {
+      modalTitleEl.textContent = `Team · ${mode.course.code} ${mode.course.title}`;
+      modalSubmitEl.classList.add("hidden");
+      renderManageMembersModalBody(mode.course);
     } else if (mode.kind === "confirm-delete") {
       modalTitleEl.textContent = `Delete ${mode.entityType}`;
       modalSubmitEl.textContent = "Delete";
@@ -1388,6 +1433,116 @@ export function initWorkspace(): void {
     modalBackdropEl.classList.add("flex");
   }
 
+  function renderManageMembersModalBody(course: CourseNode): void {
+    if (!modalFieldsEl) return;
+    const isOwner = course.role !== "MEMBER";
+    const membersHtml =
+      currentMembers.length === 0
+        ? `<p class="text-xs text-[#64748b]">Loading members…</p>`
+        : currentMembers
+            .map((m) => {
+              const isSelf = currentUser?.id === m.userId;
+              const canRemove = (isOwner && m.role !== "OWNER") || (isSelf && m.role !== "OWNER");
+              return `
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2 text-xs">
+                  <div class="flex min-w-0 items-center gap-2.5">
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef2ff] text-[10px] font-bold text-[#4338ca]">${escapeHtml(m.avatarInitials)}</span>
+                    <div class="min-w-0">
+                      <div class="truncate font-semibold text-[#0f172a]">${escapeHtml(m.name)}${isSelf ? " (You)" : ""}</div>
+                      <div class="truncate text-[11px] text-[#64748b]">${escapeHtml(m.email)}</div>
+                    </div>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      m.role === "OWNER" ? "bg-[#eef2ff] text-[#4338ca]" : "bg-white text-[#475569] border border-[#e2e8f0]"
+                    }">${m.role}</span>
+                    ${
+                      canRemove
+                        ? `<button type="button" data-action="remove-course-member" data-course-id="${escapeHtml(course.id)}" data-user-id="${escapeHtml(m.userId)}" class="rounded px-1.5 py-0.5 text-[11px] font-medium text-[#b91c1c] hover:bg-[#fef2f2]">${isSelf ? "Leave" : "Remove"}</button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+    const emailInvites = currentInvites.filter((i) => Boolean(i.email));
+    const invitesHtml =
+      emailInvites.length > 0
+        ? `
+          <div class="space-y-1.5 pt-2">
+            <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">PENDING EMAIL INVITES</div>
+            ${emailInvites
+              .map(
+                (inv) => `
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#cbd5e1] px-3 py-1.5 text-xs">
+                  <span class="truncate text-[#475569]">${escapeHtml(inv.email ?? "")}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="rounded bg-[#fffbeb] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">Pending</span>
+                    ${
+                      isOwner
+                        ? `<button type="button" data-action="revoke-course-invite" data-course-id="${escapeHtml(course.id)}" data-invite-id="${escapeHtml(inv.id)}" class="text-[11px] text-[#64748b] hover:text-[#b91c1c]">Revoke</button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+              `
+              )
+              .join("")}
+          </div>
+        `
+        : "";
+
+    modalFieldsEl.innerHTML = `
+      ${
+        isOwner
+          ? `
+        <div class="space-y-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3">
+          <div class="flex items-center gap-2">
+            <input id="invite-email-input" type="email" placeholder="teammate@university.edu" class="flex-1 rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-xs text-[#0f172a] focus:border-[#4338ca] focus:outline-none" />
+            <button type="button" data-action="add-member-email" data-course-id="${escapeHtml(course.id)}" class="rounded-lg bg-[#4338ca] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730a3]">
+              Add
+            </button>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <span class="text-[11px] text-[#64748b]">Or share an invite link with teammates:</span>
+            <button type="button" id="copy-invite-link-btn" data-action="copy-invite-link" data-course-id="${escapeHtml(course.id)}" class="rounded-lg border border-[#c7d2fe] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4338ca] hover:bg-[#eef2ff]">
+              Copy Invite Link
+            </button>
+          </div>
+        </div>
+      `
+          : `<p class="text-[11px] text-[#64748b]">Only the course owner can invite or remove other teammates.</p>`
+      }
+      <div class="space-y-1.5">
+        <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">MEMBERS (${currentMembers.length})</div>
+        <div class="max-h-56 space-y-1.5 overflow-y-auto">${membersHtml}</div>
+      </div>
+      ${invitesHtml}
+    `;
+  }
+
+  async function openManageMembersForCourse(course: CourseNode): Promise<void> {
+    currentMembers = course.members ?? [];
+    currentInvites = [];
+    openModal({ kind: "manage-members", course });
+    try {
+      const data = await fetchCourseMembers(course.id);
+      currentMembers = data.members;
+      currentInvites = data.invites;
+      course.members = data.members;
+      if (activeModal?.kind === "manage-members" && activeModal.course.id === course.id) {
+        renderManageMembersModalBody(course);
+      }
+    } catch (err) {
+      if (modalErrorEl) {
+        modalErrorEl.textContent = err instanceof Error ? err.message : "Failed to load members";
+        modalErrorEl.classList.remove("hidden");
+      }
+    }
+  }
+
   async function seedSampleWorkspace(triggerBtn?: HTMLButtonElement | null): Promise<void> {
     setButtonBusy(triggerBtn, true, "Seeding…");
     try {
@@ -1395,13 +1550,15 @@ export function initWorkspace(): void {
       courses = seeded.courses;
       isInitialLoading = false;
       saveCachedCourses(window.localStorage, courses);
+      const firstTopic = seeded.topic ?? seeded.course.topics?.[0];
+      const firstAssignment = seeded.primaryAssignment ?? firstTopic?.assignments?.[0];
       persistState({
         ...state,
-        selectedAssignmentId: seeded.primaryAssignment.id,
+        selectedAssignmentId: firstAssignment?.id ?? null,
         expandedCourseIds: [seeded.course.id],
-        expandedTopicIds: [seeded.topic.id],
+        expandedTopicIds: firstTopic ? [firstTopic.id] : [],
       });
-      showToast("Sample workspace seeded");
+      showToast("Sample course loaded");
       renderAll();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to seed workspace", "error");
@@ -1847,6 +2004,122 @@ export function initWorkspace(): void {
       document.getElementById("catch-up-card")?.classList.add("hidden");
     } else if (action === "byok-settings") {
       openModal({ kind: "byok-settings" });
+    } else if (action === "manage-members") {
+      const courseId = target.dataset.courseId;
+      const targetCourse =
+        (courseId ? courses.find((c) => c.id === courseId) : undefined) ??
+        findSelectedContext()?.course ??
+        courses[0];
+      if (targetCourse) {
+        void openManageMembersForCourse(targetCourse);
+      }
+    } else if (action === "add-member-email" && target.dataset.courseId) {
+      const courseId = target.dataset.courseId;
+      const emailInput = document.getElementById("invite-email-input") as HTMLInputElement | null;
+      const email = emailInput?.value.trim() ?? "";
+      if (!email || !email.includes("@")) {
+        if (modalErrorEl) {
+          modalErrorEl.textContent = "Please enter a valid email address.";
+          modalErrorEl.classList.remove("hidden");
+        }
+        return;
+      }
+      modalErrorEl?.classList.add("hidden");
+      const btn = target as HTMLButtonElement;
+      setButtonBusy(btn, true, "Adding…");
+      void addCourseMemberByEmail(courseId, email)
+        .then(async (res) => {
+          showToast(
+            res.status === "added"
+              ? `Added ${res.member.name} to course`
+              : `Invite queued for ${email}`
+          );
+          await refreshCourses();
+          const updatedCourse = courses.find((c) => c.id === courseId);
+          if (updatedCourse) {
+            await openManageMembersForCourse(updatedCourse);
+          }
+        })
+        .catch((err) => {
+          if (modalErrorEl) {
+            modalErrorEl.textContent = err instanceof Error ? err.message : "Failed to add member";
+            modalErrorEl.classList.remove("hidden");
+          }
+        })
+        .finally(() => setButtonBusy(btn, false));
+    } else if (action === "copy-invite-link" && target.dataset.courseId) {
+      const courseId = target.dataset.courseId;
+      const btn = target as HTMLButtonElement;
+      setButtonBusy(btn, true, "Creating…");
+      void createCourseInviteLink(courseId)
+        .then(async (res) => {
+          const fullUrl = `${window.location.origin}${res.invitePath}`;
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(fullUrl).catch(() => {});
+          }
+          btn.dataset.inviteUrl = fullUrl;
+          showToast("Invite link copied to clipboard");
+          btn.textContent = "Copied ✓";
+          window.setTimeout(() => {
+            if (btn.isConnected) btn.textContent = "Copy Invite Link";
+          }, 2000);
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : "Failed to create invite link", "error");
+        })
+        .finally(() => setButtonBusy(btn, false));
+    } else if (
+      action === "remove-course-member" &&
+      target.dataset.courseId &&
+      target.dataset.userId
+    ) {
+      const courseId = target.dataset.courseId;
+      const userId = target.dataset.userId;
+      void removeCourseMember(courseId, userId)
+        .then(async () => {
+          showToast("Member removed");
+          await refreshCourses();
+          const updatedCourse = courses.find((c) => c.id === courseId);
+          if (updatedCourse && userId !== currentUser?.id) {
+            await openManageMembersForCourse(updatedCourse);
+          } else {
+            closeModal();
+          }
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : "Failed to remove member", "error");
+        });
+    } else if (
+      action === "revoke-course-invite" &&
+      target.dataset.courseId &&
+      target.dataset.inviteId
+    ) {
+      const courseId = target.dataset.courseId;
+      const inviteId = target.dataset.inviteId;
+      void revokeCourseInvite(courseId, inviteId)
+        .then(async () => {
+          showToast("Invite revoked");
+          const updatedCourse = courses.find((c) => c.id === courseId);
+          if (updatedCourse) {
+            await openManageMembersForCourse(updatedCourse);
+          }
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : "Failed to revoke invite", "error");
+        });
+    } else if (action === "sign-out") {
+      void signOutApi().finally(() => {
+        currentUser = null;
+        courses = [];
+        window.localStorage.removeItem("synqronize:courses:cache:v1");
+        realtime.disconnect();
+        document.getElementById("app-shell-container")?.classList.add("hidden");
+        document.getElementById("app-shell-container")?.classList.remove("flex");
+        document.getElementById("auth-gate")?.classList.remove("hidden");
+        document.getElementById("auth-loading")?.classList.add("hidden");
+        document.getElementById("auth-card")?.classList.remove("hidden");
+        showToast("Signed out");
+      });
     } else if (action === "byok-test-ping" && modalFormEl) {
       const fd = new FormData(modalFormEl);
       const provider = String(fd.get("provider") ?? "google") as ByokProvider;
@@ -1957,9 +2230,192 @@ export function initWorkspace(): void {
     if (input) input.value = "";
   });
 
-  renderAll();
-  void refreshHealth();
-  void refreshCourses();
+  async function enterWorkspace(user: AuthUser): Promise<void> {
+    currentUser = user;
+    byokConfig = { ...byokConfig, userId: user.id };
+    saveByokConfig(window.localStorage, byokConfig);
+
+    const avatarEl = document.getElementById("user-avatar-initials");
+    const nameEl = document.getElementById("user-display-name");
+    if (avatarEl) avatarEl.textContent = user.avatarInitials;
+    if (nameEl) nameEl.textContent = user.name;
+
+    document.getElementById("auth-gate")?.classList.add("hidden");
+    const appShell = document.getElementById("app-shell-container");
+    appShell?.classList.remove("hidden");
+    appShell?.classList.add("flex");
+
+    realtime.setIdentity({ userName: user.name, initials: user.avatarInitials });
+
+    const pendingInvite = window.sessionStorage.getItem("synq_pending_invite");
+    if (pendingInvite) {
+      window.sessionStorage.removeItem("synq_pending_invite");
+      try {
+        const joined = await acceptInviteApi(pendingInvite);
+        showToast(`Joined ${joined.courseCode} · ${joined.courseTitle}`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not accept invite", "error");
+      }
+    }
+
+    renderAll();
+    void refreshHealth();
+    await refreshCourses();
+  }
+
+  function showAuthWall(): void {
+    document.getElementById("app-shell-container")?.classList.add("hidden");
+    document.getElementById("app-shell-container")?.classList.remove("flex");
+    document.getElementById("auth-gate")?.classList.remove("hidden");
+    document.getElementById("auth-loading")?.classList.add("hidden");
+    document.getElementById("auth-card")?.classList.remove("hidden");
+  }
+
+  function setAuthMode(nextMode: "signin" | "signup"): void {
+    authMode = nextMode;
+    const nameField = document.getElementById("auth-name-field");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const errEl = document.getElementById("auth-error");
+    errEl?.classList.add("hidden");
+    nameField?.classList.toggle("hidden", nextMode === "signin");
+    const nameInput = nameField?.querySelector<HTMLInputElement>("input[name='name']");
+    if (nameInput) nameInput.required = nextMode === "signup";
+    if (submitBtn) {
+      submitBtn.textContent = nextMode === "signin" ? "Sign In" : "Create Account";
+    }
+    document.querySelectorAll<HTMLButtonElement>("[data-auth-mode]").forEach((btn) => {
+      const active = btn.dataset.authMode === nextMode;
+      btn.className = active
+        ? "rounded-md bg-white py-1.5 font-semibold text-[#0f172a] shadow-2xs"
+        : "rounded-md py-1.5 font-medium text-[#64748b] hover:text-[#0f172a]";
+    });
+  }
+
+  document.querySelectorAll<HTMLButtonElement>("[data-auth-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setAuthMode((btn.dataset.authMode as "signin" | "signup") ?? "signin");
+    });
+  });
+
+  document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    const name = String(fd.get("name") ?? "").trim();
+    const email = String(fd.get("email") ?? "").trim();
+    const password = String(fd.get("password") ?? "");
+    const errEl = document.getElementById("auth-error");
+    const submitBtn = document.getElementById("auth-submit-btn") as HTMLButtonElement | null;
+    errEl?.classList.add("hidden");
+    setButtonBusy(submitBtn, true, authMode === "signin" ? "Signing in…" : "Creating account…");
+
+    try {
+      const res =
+        authMode === "signin"
+          ? await signInWithEmailApi({ email, password })
+          : await signUpWithEmailApi({ name, email, password });
+      await enterWorkspace(res.user);
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err instanceof Error ? err.message : "Authentication failed";
+        errEl.classList.remove("hidden");
+      }
+    } finally {
+      setButtonBusy(submitBtn, false);
+    }
+  });
+
+  document.getElementById("auth-google-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const errEl = document.getElementById("auth-error");
+    errEl?.classList.add("hidden");
+    setButtonBusy(btn, true, "Redirecting to Google…");
+    try {
+      if (!neonAuthBaseUrl) {
+        const cfg = await fetchAuthConfig();
+        neonAuthBaseUrl = cfg.neonAuthBaseUrl;
+      }
+      const res = await fetch(`${neonAuthBaseUrl}/sign-in/social`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "google",
+          callbackURL: `${window.location.origin}/?auth=neon`,
+        }),
+      });
+      const data = (await res.json()) as { url?: string; message?: string };
+      if (!res.ok || !data.url) {
+        throw new Error(data.message ?? "Could not start Google sign-in");
+      }
+      window.location.assign(data.url);
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err instanceof Error ? err.message : "Google sign-in failed";
+        errEl.classList.remove("hidden");
+      }
+      setButtonBusy(btn, false);
+    }
+  });
+
+  async function bootAuthAndWorkspace(): Promise<void> {
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = params.get("invite");
+    if (inviteToken) {
+      window.sessionStorage.setItem("synq_pending_invite", inviteToken);
+      try {
+        const preview = await fetchInvitePreview(inviteToken);
+        const banner = document.getElementById("auth-invite-banner");
+        if (banner) {
+          banner.innerHTML = `You've been invited to join <strong>${escapeHtml(preview.courseCode)} · ${escapeHtml(preview.courseTitle)}</strong>. Sign in or create an account to join.`;
+          banner.classList.remove("hidden");
+        }
+      } catch {
+        // ignore invalid preview
+      }
+    }
+
+    try {
+      const cfg = await fetchAuthConfig();
+      neonAuthBaseUrl = cfg.neonAuthBaseUrl;
+    } catch {
+      // fallback handled on click
+    }
+
+    if (params.get("auth") === "neon" && neonAuthBaseUrl) {
+      try {
+        const tokenRes = await fetch(`${neonAuthBaseUrl}/token`, {
+          credentials: "include",
+        });
+        if (tokenRes.ok) {
+          const tokenData = (await tokenRes.json()) as { token?: string };
+          if (tokenData.token) {
+            await exchangeNeonTokenApi(tokenData.token);
+          }
+        }
+      } catch {
+        // fall through to /api/auth/me check
+      }
+    }
+
+    if (params.has("auth") || params.has("invite")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    try {
+      const me = await fetchCurrentUser();
+      if (me.user) {
+        await enterWorkspace(me.user);
+        return;
+      }
+    } catch {
+      // show auth wall
+    }
+
+    showAuthWall();
+  }
+
+  void bootAuthAndWorkspace();
 }
 
 if (typeof document !== "undefined") {

@@ -8,24 +8,56 @@ datasource db {
 }
 
 model User {
-  id             String   @id @default(cuid())
-  email          String   @unique
+  id             String         @id @default(cuid())
+  email          String         @unique
   name           String
-  avatarInitials String   @default("SJ")
+  avatarInitials String         @default("SJ")
   courses        Course[]
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  memberships    CourseMember[]
+  sentInvites    CourseInvite[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 }
 
 model Course {
-  id        String   @id @default(cuid())
+  id        String         @id @default(cuid())
   code      String
   title     String
   ownerId   String?
-  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  owner     User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   topics    Topic[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  members   CourseMember[]
+  invites   CourseInvite[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model CourseMember {
+  id       String   @id @default(cuid())
+  courseId String
+  userId   String
+  role     String   @default("MEMBER")
+  joinedAt DateTime @default(now())
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@index([userId])
+}
+
+model CourseInvite {
+  id          String    @id @default(cuid())
+  courseId    String
+  email       String?
+  token       String    @unique
+  invitedById String
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  invitedBy   User      @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@index([email])
 }
 
 model Topic {

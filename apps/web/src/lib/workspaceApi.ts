@@ -1,10 +1,21 @@
 import type {
   AssignmentNode,
   AssignmentStatus,
+  AuthUser,
+  CourseInviteNode,
+  CourseMemberNode,
   CourseNode,
   SprintTaskNode,
   TopicNode,
 } from "./workspaceState.js";
+
+export interface InvitePreviewDto {
+  token: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  invitedEmail: string | null;
+}
 
 export interface HealthResponse {
   status: "ok" | "degraded";
@@ -19,6 +30,7 @@ export interface CoursesResult {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: "same-origin",
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -50,7 +62,7 @@ export async function fetchHealth(): Promise<HealthResponse> {
 }
 
 export async function fetchCourses(): Promise<CoursesResult> {
-  const res = await fetch("/api/courses");
+  const res = await fetch("/api/courses", { credentials: "same-origin" });
   if (!res.ok) {
     throw new Error(`Failed to load courses (${res.status})`);
   }
@@ -349,5 +361,100 @@ export function testByokKey(
       headers: { "X-User-Id": userId },
       body: JSON.stringify(input),
     }
+  );
+}
+
+export function fetchAuthConfig(): Promise<{ neonAuthBaseUrl: string }> {
+  return requestJson<{ neonAuthBaseUrl: string }>("/api/auth/config");
+}
+
+export function fetchCurrentUser(): Promise<{ user: AuthUser | null }> {
+  return requestJson<{ user: AuthUser | null }>("/api/auth/me");
+}
+
+export function signInWithEmailApi(input: {
+  email: string;
+  password: string;
+}): Promise<{ user: AuthUser }> {
+  return requestJson<{ user: AuthUser }>("/api/auth/sign-in", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function signUpWithEmailApi(input: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{ user: AuthUser }> {
+  return requestJson<{ user: AuthUser }>("/api/auth/sign-up", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function exchangeNeonTokenApi(token: string): Promise<{ user: AuthUser }> {
+  return requestJson<{ user: AuthUser }>("/api/auth/exchange", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function signOutApi(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("/api/auth/sign-out", {
+    method: "POST",
+  });
+}
+
+export function fetchInvitePreview(token: string): Promise<InvitePreviewDto> {
+  return requestJson<InvitePreviewDto>(`/api/invites/${encodeURIComponent(token)}`);
+}
+
+export function acceptInviteApi(
+  token: string
+): Promise<{ courseId: string; courseCode: string; courseTitle: string }> {
+  return requestJson(`/api/invites/${encodeURIComponent(token)}/accept`, {
+    method: "POST",
+  });
+}
+
+export function fetchCourseMembers(
+  courseId: string
+): Promise<{ members: CourseMemberNode[]; invites: CourseInviteNode[] }> {
+  return requestJson(`/api/courses/${encodeURIComponent(courseId)}/members`);
+}
+
+export function addCourseMemberByEmail(
+  courseId: string,
+  email: string
+): Promise<
+  | { status: "added"; member: CourseMemberNode }
+  | { status: "invited"; invite: CourseInviteNode }
+> {
+  return requestJson(`/api/courses/${encodeURIComponent(courseId)}/members`, {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function removeCourseMember(courseId: string, userId: string): Promise<void> {
+  return requestJson<void>(
+    `/api/courses/${encodeURIComponent(courseId)}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function createCourseInviteLink(
+  courseId: string
+): Promise<{ invite: CourseInviteNode; invitePath: string }> {
+  return requestJson(`/api/courses/${encodeURIComponent(courseId)}/invites`, {
+    method: "POST",
+  });
+}
+
+export function revokeCourseInvite(courseId: string, inviteId: string): Promise<void> {
+  return requestJson<void>(
+    `/api/courses/${encodeURIComponent(courseId)}/invites/${encodeURIComponent(inviteId)}`,
+    { method: "DELETE" }
   );
 }

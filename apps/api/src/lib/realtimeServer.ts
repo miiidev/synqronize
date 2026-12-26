@@ -2,6 +2,12 @@ import type http from "node:http";
 import crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { Server as SocketIOServer } from "socket.io";
+import {
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  type AuthUser,
+} from "./auth.js";
 
 export interface PresenceMember {
   socketId: string;
@@ -334,6 +340,10 @@ export function attachRealtimeServer(
 
   io.on("connection", (socket) => {
     socketRooms.set(socket.id, new Set());
+    const cookies = parseCookies(socket.handshake.headers.cookie);
+    const authUser: AuthUser | null = cookies[SESSION_COOKIE_NAME]
+      ? verifySessionToken(cookies[SESSION_COOKIE_NAME])
+      : null;
 
     socket.on(
       "room:join",
@@ -363,13 +373,15 @@ export function attachRealtimeServer(
         }
 
         const userName =
-          typeof payload?.userName === "string" && payload.userName.trim()
+          authUser?.name ??
+          (typeof payload?.userName === "string" && payload.userName.trim()
             ? payload.userName.trim()
-            : "Teammate";
+            : "Teammate");
         const initials =
-          typeof payload?.initials === "string" && payload.initials.trim()
+          authUser?.avatarInitials ??
+          (typeof payload?.initials === "string" && payload.initials.trim()
             ? payload.initials.trim().slice(0, 3).toUpperCase()
-            : userName.slice(0, 2).toUpperCase();
+            : userName.slice(0, 2).toUpperCase());
         const color = PEER_COLORS[room.presence.size % PEER_COLORS.length];
 
         room.presence.set(socket.id, {
@@ -426,9 +438,10 @@ export function attachRealtimeServer(
           version: room.doc.version + 1,
           updatedAt: new Date().toISOString(),
           updatedBy:
-            typeof payload.userName === "string" && payload.userName.trim()
+            authUser?.name ??
+            (typeof payload.userName === "string" && payload.userName.trim()
               ? payload.userName.trim()
-              : "Teammate",
+              : "Teammate"),
         };
         room.doc = doc;
         void persistence?.saveDoc(roomId, doc);
@@ -468,13 +481,15 @@ export function attachRealtimeServer(
         if (!roomId || !text) return;
 
         const author =
-          typeof payload.author === "string" && payload.author.trim()
+          authUser?.name ??
+          (typeof payload.author === "string" && payload.author.trim()
             ? payload.author.trim()
-            : "Teammate";
+            : "Teammate");
         const initials =
-          typeof payload.initials === "string" && payload.initials.trim()
+          authUser?.avatarInitials ??
+          (typeof payload.initials === "string" && payload.initials.trim()
             ? payload.initials.trim().slice(0, 3).toUpperCase()
-            : author.slice(0, 2).toUpperCase();
+            : author.slice(0, 2).toUpperCase());
 
         const message: ChatMessage = {
           id: crypto.randomUUID(),
