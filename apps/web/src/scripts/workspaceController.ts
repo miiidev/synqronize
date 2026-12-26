@@ -13,18 +13,14 @@ import {
   detectAssignmentConflicts,
 } from "../lib/calendarLinks.js";
 import {
-  addEdge,
   addNode,
   addSticky,
   createEmptyBoard,
   createRaftSampleBoard,
   exportBoardToSvg,
-  moveNode,
-  moveSticky,
-  removeNode,
-  removeSticky,
   type CanvasBoardState,
 } from "../lib/canvasBoard.js";
+import type { FlowCanvasHandle } from "../lib/flowCanvas.js";
 import {
   appendChatMessage,
   applyDocSync,
@@ -223,9 +219,14 @@ export function initWorkspace(): void {
   };
   let canvasBoard: CanvasBoardState = createEmptyBoard();
   let chatMessages: ChatMessage[] = [];
-  let canvasTool: "select" | "connect" = "select";
-  let connectSourceId: string | null = null;
-  let canvasZoom = 1;
+  let mountedFlowCanvas: FlowCanvasHandle | null = null;
+  let flowMountToken = 0;
+
+  function unmountFlowCanvas(): void {
+    mountedFlowCanvas?.unmount();
+    mountedFlowCanvas = null;
+    flowMountToken += 1;
+  }
   let parsedBrief: ParsedBriefDto | null = null;
   let teamMembersRaw = "Syahmi, Aina, Faris";
   let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
@@ -313,7 +314,9 @@ export function initWorkspace(): void {
         peerCursors.clear();
         renderPresence();
         renderChat();
-        if (state.activeTab === "doc" || state.activeTab === "canvas") {
+        if (state.activeTab === "canvas" && mountedFlowCanvas) {
+          mountedFlowCanvas.setBoard(canvasBoard);
+        } else if (state.activeTab === "doc" || state.activeTab === "canvas") {
           renderCenterWorkspace();
         }
       },
@@ -344,7 +347,11 @@ export function initWorkspace(): void {
       onCanvasSync(canvas) {
         canvasBoard = canvas;
         if (state.activeTab === "canvas") {
-          renderCenterWorkspace();
+          if (mountedFlowCanvas) {
+            mountedFlowCanvas.setBoard(canvasBoard);
+          } else {
+            renderCenterWorkspace();
+          }
         }
       },
       onChatMessage(message) {
@@ -594,6 +601,7 @@ export function initWorkspace(): void {
   }
 
   function renderCenterWorkspace(): void {
+    unmountFlowCanvas();
     if (isInitialLoading && courses.length === 0) {
       centerHeaderEl!.innerHTML = `
         <div class="skeleton-bar h-4 w-48"></div>
@@ -792,93 +800,10 @@ export function initWorkspace(): void {
         >${escapeHtml(collabDoc.content)}</textarea>
       `;
     } else if (state.activeTab === "canvas") {
-      const badgeStyles: Record<string, string> = {
-        LEADER: "bg-[#eef2ff] text-[#4338ca]",
-        SYNCED: "bg-[#ecfdf5] text-[#047857]",
-        WARN: "bg-[#fffbeb] text-[#b45309]",
-        INFO: "bg-[#f1f5f9] text-[#475569]",
-      };
-      const nodeW = 196;
-      const nodeH = 88;
-      const edgesSvg = canvasBoard.edges
-        .map((edge) => {
-          const from = canvasBoard.nodes.find((n) => n.id === edge.fromId);
-          const to = canvasBoard.nodes.find((n) => n.id === edge.toId);
-          if (!from || !to) return "";
-          const x1 = from.x + nodeW / 2;
-          const y1 = from.y + nodeH / 2;
-          const x2 = to.x + nodeW / 2;
-          const y2 = to.y + nodeH / 2;
-          const mx = (x1 + x2) / 2;
-          const my = (y1 + y2) / 2;
-          return `
-            <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6366f1" stroke-width="2" marker-end="url(#synq-arrow)" />
-            <rect x="${mx - 44}" y="${my - 11}" width="88" height="22" rx="11" fill="#ffffff" stroke="#c7d2fe" />
-            <text x="${mx}" y="${my + 3.5}" text-anchor="middle" font-size="10" font-weight="600" fill="#4338ca">${escapeHtml(edge.label)}</text>
-          `;
-        })
-        .join("");
-
-      const nodesHtml = canvasBoard.nodes
-        .map((n) => {
-          const isSource = connectSourceId === n.id;
-          return `
-          <div
-            data-canvas-node="${escapeHtml(n.id)}"
-            class="absolute select-none rounded-xl border bg-white p-3 text-xs ${
-              isSource ? "border-[#4338ca] ring-2 ring-[#c7d2fe]" : "border-[#e2e8f0]"
-            } ${canvasTool === "connect" ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}"
-            style="left:${n.x}px;top:${n.y}px;width:${nodeW}px;"
-          >
-            <div class="flex items-center justify-between gap-1.5">
-              <span class="truncate font-semibold text-[#0f172a]">${escapeHtml(n.title)}</span>
-              <div class="flex items-center gap-1">
-                <span class="rounded px-1.5 py-0.5 text-[9px] font-bold ${badgeStyles[n.badge] ?? badgeStyles.INFO}">${n.badge}</span>
-                <button type="button" data-action="canvas-remove-node" data-id="${escapeHtml(n.id)}" class="rounded px-1 text-[10px] text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c]">✕</button>
-              </div>
-            </div>
-            <div class="mt-1.5 truncate text-[11px] text-[#475569]">${escapeHtml(n.line1)}</div>
-            <div class="truncate text-[11px] text-[#64748b]">${escapeHtml(n.line2)}</div>
-          </div>
-        `;
-        })
-        .join("");
-
-      const stickiesHtml = canvasBoard.stickies
-        .map(
-          (s) => `
-          <div
-            data-canvas-sticky="${escapeHtml(s.id)}"
-            class="absolute cursor-grab select-none rounded-xl border p-3 text-xs active:cursor-grabbing ${
-              s.isAi
-                ? "border-[#c7d2fe] bg-[#eef2ff] text-[#0f172a]"
-                : "border-[#fde047] bg-[#fef9c3] text-[#0f172a]"
-            }"
-            style="left:${s.x}px;top:${s.y}px;width:196px;"
-          >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[10px] font-bold ${s.isAi ? "text-[#4338ca]" : "text-[#854d0e]"}">${
-                s.isAi ? "✦ AI Canvas Note" : "Team Sticky"
-              }</span>
-              <button type="button" data-action="canvas-remove-sticky" data-id="${escapeHtml(s.id)}" class="rounded px-1 text-[10px] text-[#64748b] hover:text-[#b91c1c]">✕</button>
-            </div>
-            <p class="mt-1 text-[11px] leading-snug text-[#0f172a]">${escapeHtml(s.text)}</p>
-          </div>
-        `
-        )
-        .join("");
-
       tabPanelHtml = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Architecture Board · Synced via Socket.io</span>
-            ${
-              canvasTool === "connect"
-                ? `<span class="rounded-full bg-[#eef2ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#4338ca]">${
-                    connectSourceId ? "Click target node to connect" : "Click source node"
-                  }</span>`
-                : ""
-            }
+            <span class="rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Architecture Board · React Flow + Socket.io</span>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" data-action="canvas-load-raft" class="rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-2.5 py-1 text-xs font-semibold text-[#4338ca] hover:bg-white">
@@ -893,32 +818,15 @@ export function initWorkspace(): void {
           </div>
         </div>
 
-        <div id="figma-canvas-viewport" class="relative h-[420px] overflow-auto rounded-xl border border-[#e2e8f0] bg-[#f8fafc]" style="background-image:radial-gradient(#cbd5e1 1px,transparent 1px);background-size:18px 18px;">
-          <div id="figma-canvas-stage" class="relative h-[400px] min-w-[760px] origin-top-left" style="transform:scale(${canvasZoom})">
-            <svg class="pointer-events-none absolute inset-0 h-full w-full">
-              <defs>
-                <marker id="synq-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                  <path d="M0,0 L8,4 L0,8 Z" fill="#6366f1" />
-                </marker>
-              </defs>
-              ${edgesSvg}
-            </svg>
-            ${nodesHtml}
-            ${stickiesHtml}
-            <div id="canvas-cursors-layer" class="pointer-events-none absolute inset-0"></div>
-          </div>
+        <div id="figma-canvas-viewport" class="relative h-[460px] overflow-hidden rounded-xl border border-[#e2e8f0] bg-[#f8fafc]">
+          <div id="react-flow-mount" class="h-full w-full"></div>
+          <div id="canvas-cursors-layer" class="pointer-events-none absolute inset-0 z-10"></div>
+        </div>
 
-          <div class="sticky bottom-3 left-1/2 z-20 mx-auto flex w-fit items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-1.5 backdrop-blur-xs">
-            <button type="button" data-action="canvas-tool" data-tool="select" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              canvasTool === "select" ? "bg-[#eef2ff] text-[#4338ca]" : "text-[#475569] hover:bg-[#f1f5f9]"
-            }">Select</button>
-            <button type="button" data-action="canvas-add-node" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f1f5f9]">+ Node</button>
-            <button type="button" data-action="canvas-tool" data-tool="connect" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              canvasTool === "connect" ? "bg-[#eef2ff] text-[#4338ca]" : "text-[#475569] hover:bg-[#f1f5f9]"
-            }">Connector</button>
-            <button type="button" data-action="canvas-add-sticky" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f1f5f9]">+ Sticky</button>
-            <button type="button" data-action="canvas-zoom-toggle" class="font-mono-code rounded-full bg-[#f1f5f9] px-2 py-1 text-[10px] font-medium text-[#475569]">${Math.round(canvasZoom * 100)}%</button>
-          </div>
+        <div class="mx-auto flex w-fit items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-1.5 shadow-xs backdrop-blur-xs">
+          <button type="button" data-action="canvas-add-node" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#0f172a] hover:bg-[#f1f5f9]">+ Node</button>
+          <button type="button" data-action="canvas-add-sticky" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#0f172a] hover:bg-[#f1f5f9]">+ Sticky</button>
+          <span class="px-2 text-[10px] text-[#64748b]">Drag handles to connect · Scroll to zoom</span>
         </div>
       `;
     } else {
@@ -1141,9 +1049,9 @@ export function initWorkspace(): void {
       }, 180);
     });
 
-    const stage = document.getElementById("figma-canvas-stage");
+    const mountEl = document.getElementById("react-flow-mount");
     const viewport = document.getElementById("figma-canvas-viewport");
-    if (stage && viewport) {
+    if (mountEl && viewport) {
       renderPeerCursors();
       viewport.addEventListener("pointermove", (ev) => {
         const rect = viewport.getBoundingClientRect();
@@ -1153,73 +1061,15 @@ export function initWorkspace(): void {
         );
       });
 
-      stage.querySelectorAll<HTMLElement>("[data-canvas-node]").forEach((el) => {
-        const nodeId = el.dataset.canvasNode!;
-        el.addEventListener("pointerdown", (ev) => {
-          if ((ev.target as HTMLElement).closest("button")) return;
-          if (canvasTool === "connect") {
-            if (!connectSourceId) {
-              connectSourceId = nodeId;
-              renderCenterWorkspace();
-            } else if (connectSourceId !== nodeId) {
-              canvasBoard = addEdge(canvasBoard, connectSourceId, nodeId, "RPC");
-              connectSourceId = null;
-              canvasTool = "select";
-              realtime.sendCanvasUpdate(canvasBoard);
-              renderCenterWorkspace();
-            }
-            return;
-          }
-          const node = canvasBoard.nodes.find((n) => n.id === nodeId);
-          if (!node) return;
-          const startX = ev.clientX;
-          const startY = ev.clientY;
-          const origX = node.x;
-          const origY = node.y;
-
-          const onMove = (moveEv: PointerEvent) => {
-            const nx = Math.max(8, Math.round(origX + (moveEv.clientX - startX) / canvasZoom));
-            const ny = Math.max(8, Math.round(origY + (moveEv.clientY - startY) / canvasZoom));
-            el.style.left = `${nx}px`;
-            el.style.top = `${ny}px`;
-            canvasBoard = moveNode(canvasBoard, nodeId, nx, ny);
-          };
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            realtime.sendCanvasUpdate(canvasBoard);
-            renderCenterWorkspace();
-          };
-          window.addEventListener("pointermove", onMove);
-          window.addEventListener("pointerup", onUp);
-        });
-      });
-
-      stage.querySelectorAll<HTMLElement>("[data-canvas-sticky]").forEach((el) => {
-        const stickyId = el.dataset.canvasSticky!;
-        el.addEventListener("pointerdown", (ev) => {
-          if ((ev.target as HTMLElement).closest("button")) return;
-          const sticky = canvasBoard.stickies.find((s) => s.id === stickyId);
-          if (!sticky) return;
-          const startX = ev.clientX;
-          const startY = ev.clientY;
-          const origX = sticky.x;
-          const origY = sticky.y;
-
-          const onMove = (moveEv: PointerEvent) => {
-            const nx = Math.max(8, Math.round(origX + (moveEv.clientX - startX) / canvasZoom));
-            const ny = Math.max(8, Math.round(origY + (moveEv.clientY - startY) / canvasZoom));
-            el.style.left = `${nx}px`;
-            el.style.top = `${ny}px`;
-            canvasBoard = moveSticky(canvasBoard, stickyId, nx, ny);
-          };
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            realtime.sendCanvasUpdate(canvasBoard);
-          };
-          window.addEventListener("pointermove", onMove);
-          window.addEventListener("pointerup", onUp);
+      const token = ++flowMountToken;
+      void import("../lib/flowCanvas.js").then(({ mountFlowCanvas }) => {
+        if (token !== flowMountToken || !mountEl.isConnected) return;
+        mountedFlowCanvas = mountFlowCanvas(mountEl, {
+          initialBoard: canvasBoard,
+          onBoardChange: (nextBoard) => {
+            canvasBoard = nextBoard;
+            realtime.sendCanvasUpdate(nextBoard);
+          },
         });
       });
     }
@@ -1884,7 +1734,11 @@ export function initWorkspace(): void {
     } else if (action === "canvas-load-raft") {
       canvasBoard = createRaftSampleBoard();
       realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
+      if (mountedFlowCanvas) {
+        mountedFlowCanvas.setBoard(canvasBoard);
+      } else {
+        renderCenterWorkspace();
+      }
     } else if (action === "canvas-add-node") {
       const idx = canvasBoard.nodes.length + 1;
       canvasBoard = addNode(canvasBoard, {
@@ -1896,7 +1750,11 @@ export function initWorkspace(): void {
         y: 60 + ((idx * 30) % 200),
       });
       realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
+      if (mountedFlowCanvas) {
+        mountedFlowCanvas.setBoard(canvasBoard);
+      } else {
+        renderCenterWorkspace();
+      }
     } else if (action === "canvas-add-sticky") {
       const idx = canvasBoard.stickies.length + 1;
       canvasBoard = addSticky(canvasBoard, {
@@ -1906,22 +1764,11 @@ export function initWorkspace(): void {
         y: 220,
       });
       realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
-    } else if (action === "canvas-remove-node" && target.dataset.id) {
-      canvasBoard = removeNode(canvasBoard, target.dataset.id);
-      realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
-    } else if (action === "canvas-remove-sticky" && target.dataset.id) {
-      canvasBoard = removeSticky(canvasBoard, target.dataset.id);
-      realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
-    } else if (action === "canvas-tool" && target.dataset.tool) {
-      canvasTool = target.dataset.tool as "select" | "connect";
-      connectSourceId = null;
-      renderCenterWorkspace();
-    } else if (action === "canvas-zoom-toggle") {
-      canvasZoom = canvasZoom === 1 ? 0.85 : 1;
-      renderCenterWorkspace();
+      if (mountedFlowCanvas) {
+        mountedFlowCanvas.setBoard(canvasBoard);
+      } else {
+        renderCenterWorkspace();
+      }
     } else if (action === "canvas-export-svg") {
       const svg = exportBoardToSvg(canvasBoard);
       const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
@@ -1935,7 +1782,11 @@ export function initWorkspace(): void {
     } else if (action === "canvas-clear") {
       canvasBoard = createEmptyBoard();
       realtime.sendCanvasUpdate(canvasBoard);
-      renderCenterWorkspace();
+      if (mountedFlowCanvas) {
+        mountedFlowCanvas.setBoard(canvasBoard);
+      } else {
+        renderCenterWorkspace();
+      }
     } else if (action === "rebalance-sprint" && parsedBrief) {
       const members = parseTeamMembersInput(teamMembersRaw);
       void rebalanceWorkload({ tasks: parsedBrief.tasks, teamMembers: members })

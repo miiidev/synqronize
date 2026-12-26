@@ -3,9 +3,12 @@ import {
   addEdge,
   addNode,
   addSticky,
+  boardToFlowEdges,
+  boardToFlowNodes,
   createEmptyBoard,
   createRaftSampleBoard,
   exportBoardToSvg,
+  flowToBoardState,
   moveNode,
   removeNode,
   removeSticky,
@@ -67,5 +70,25 @@ describe("canvasBoard (Figma Node + Connector + Sticky engine)", () => {
 
     board = removeSticky(board, "s1");
     expect(board.stickies).toHaveLength(0);
+  });
+
+  it("converts CanvasBoardState to React Flow nodes/edges and round-trips cleanly", () => {
+    const sample = createRaftSampleBoard();
+    const flowNodes = boardToFlowNodes(sample);
+    const flowEdges = boardToFlowEdges(sample);
+
+    expect(flowNodes).toHaveLength(5);
+    expect(flowNodes.filter((n) => n.type === "diagramNode")).toHaveLength(4);
+    expect(flowNodes.filter((n) => n.type === "stickyNode")).toHaveLength(1);
+    expect(flowEdges).toHaveLength(2);
+    expect(flowEdges[0]).toMatchObject({
+      source: "n-leader",
+      target: "n-follower-a",
+      label: "AppendEntries",
+      type: "smoothstep",
+    });
+
+    const roundTripped = flowToBoardState(flowNodes, flowEdges);
+    expect(roundTripped).toEqual(sample);
   });
 });

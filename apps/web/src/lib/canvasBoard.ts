@@ -275,3 +275,126 @@ export function exportBoardToSvg(board: CanvasBoardState): string {
   ${stickySvgs}
 </svg>`;
 }
+
+export interface FlowDiagramNodeData extends Record<string, unknown> {
+  title: string;
+  badge: CanvasNodeBadge;
+  line1: string;
+  line2: string;
+}
+
+export interface FlowStickyNodeData extends Record<string, unknown> {
+  text: string;
+  isAi?: boolean;
+}
+
+export type FlowNodeRecord =
+  | {
+      id: string;
+      type: "diagramNode";
+      position: { x: number; y: number };
+      data: FlowDiagramNodeData;
+    }
+  | {
+      id: string;
+      type: "stickyNode";
+      position: { x: number; y: number };
+      data: FlowStickyNodeData;
+    };
+
+export interface FlowEdgeRecord {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  type?: string;
+  animated?: boolean;
+}
+
+export function boardToFlowNodes(board: CanvasBoardState): FlowNodeRecord[] {
+  const diagramNodes: FlowNodeRecord[] = board.nodes.map((node) => ({
+    id: node.id,
+    type: "diagramNode",
+    position: { x: node.x, y: node.y },
+    data: {
+      title: node.title,
+      badge: node.badge,
+      line1: node.line1,
+      line2: node.line2,
+    },
+  }));
+  const stickyNodes: FlowNodeRecord[] = board.stickies.map((sticky) => ({
+    id: sticky.id,
+    type: "stickyNode",
+    position: { x: sticky.x, y: sticky.y },
+    data: {
+      text: sticky.text,
+      isAi: sticky.isAi,
+    },
+  }));
+  return [...diagramNodes, ...stickyNodes];
+}
+
+export function boardToFlowEdges(board: CanvasBoardState): FlowEdgeRecord[] {
+  return board.edges.map((edge) => ({
+    id: edge.id,
+    source: edge.fromId,
+    target: edge.toId,
+    label: edge.label,
+    type: "smoothstep",
+  }));
+}
+
+export function flowToBoardState(
+  flowNodes: ReadonlyArray<{
+    id: string;
+    type?: string;
+    position: { x: number; y: number };
+    data: Record<string, unknown>;
+  }>,
+  flowEdges: ReadonlyArray<{
+    id: string;
+    source: string;
+    target: string;
+    label?: unknown;
+  }>
+): CanvasBoardState {
+  const nodes: CanvasNode[] = [];
+  const stickies: CanvasSticky[] = [];
+
+  for (const node of flowNodes) {
+    const x = Math.round(node.position.x);
+    const y = Math.round(node.position.y);
+    if (node.type === "stickyNode") {
+      stickies.push({
+        id: node.id,
+        text: String(node.data.text ?? ""),
+        isAi: Boolean(node.data.isAi),
+        x,
+        y,
+      });
+    } else {
+      nodes.push({
+        id: node.id,
+        title: String(node.data.title ?? "Node"),
+        badge: (node.data.badge as CanvasNodeBadge) ?? "INFO",
+        line1: String(node.data.line1 ?? ""),
+        line2: String(node.data.line2 ?? ""),
+        x,
+        y,
+      });
+    }
+  }
+
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const edges: CanvasEdge[] = flowEdges
+    .filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target))
+    .map((edge) => ({
+      id: edge.id,
+      fromId: edge.source,
+      toId: edge.target,
+      label: typeof edge.label === "string" && edge.label.trim() ? edge.label : "Link",
+    }));
+
+  return { nodes, edges, stickies };
+}
