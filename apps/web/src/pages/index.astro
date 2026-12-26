@@ -223,46 +223,26 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div id="hierarchy-tree"></div>
         </nav>
 
-        <div class="flex h-14 shrink-0 items-center justify-between border-t border-[#e5e7eb] bg-white px-3">
-          <div class="flex min-w-0 items-center gap-2">
-            <div id="user-avatar-initials" class="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[11px] font-semibold text-[#3b49df]">
+        <div class="flex h-14 shrink-0 items-center justify-between border-t border-[#e5e7eb] bg-white px-3.5">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <div id="user-avatar-initials" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[11px] font-bold text-[#3b49df]">
               SY
             </div>
-            <div class="min-w-0">
-              <div id="user-display-name" class="truncate text-xs font-semibold text-[#111827]">Signed In</div>
-              <div id="byok-status-badge" class="truncate text-[10px] font-medium text-[#3b49df]">Autopilot · Default</div>
-            </div>
+            <div id="user-display-name" class="truncate text-[13px] font-semibold text-[#111827]">Signed In</div>
           </div>
-          <div class="flex items-center gap-1">
-            <button
-              id="pwa-install-btn"
-              type="button"
-              class="hidden rounded-md bg-[#eef0ff] px-2 py-1 text-[10px] font-semibold text-[#3b49df] hover:bg-[#c7cefa]/40"
-            >
-              Install
-            </button>
-            <button
-              type="button"
-              data-action="byok-settings"
-              title="Configure BYOK AI Keys"
-              aria-label="Configure BYOK AI Keys"
-              class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#f1f3f7] text-[#4b5563] hover:bg-[#eef0ff] hover:text-[#3b49df]"
-            >
-              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-                <circle cx="10" cy="10" r="2.75" />
-                <path d="M10 2.5v1.75M10 15.75v1.75M3.75 10H2.5M17.5 10h-1.25M5.4 5.4l1.2 1.2M13.4 13.4l1.2 1.2M14.6 5.4l-1.2 1.2M6.6 13.4l-1.2 1.2" stroke-linecap="round" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              data-action="sign-out"
-              title="Sign Out"
-              aria-label="Sign Out"
-              class="rounded-md bg-[#f1f3f7] px-2 py-1 text-[10px] font-medium text-[#4b5563] hover:bg-[#fff1f2] hover:text-[#be123c]"
-            >
-              Out
-            </button>
-          </div>
+          <button
+            id="sidebar-settings-btn"
+            type="button"
+            data-action="open-settings"
+            title="Settings"
+            aria-label="Settings"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.75" />
+              <path d="M10 2.5v1.75M10 15.75v1.75M3.75 10H2.5M17.5 10h-1.25M5.4 5.4l1.2 1.2M13.4 13.4l1.2 1.2M14.6 5.4l-1.2 1.2M6.6 13.4l-1.2 1.2" stroke-linecap="round" />
+            </svg>
+          </button>
         </div>
       </aside>
 

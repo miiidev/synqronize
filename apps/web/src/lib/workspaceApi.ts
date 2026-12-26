@@ -1,3 +1,4 @@
+import type { ByokProvider } from "./byokClient.js";
 import type {
   AssignmentNode,
   AssignmentStatus,
@@ -302,7 +303,7 @@ export function rebalanceWorkload(input: {
 }
 
 export interface ByokKeyMetadataDto {
-  provider: "openai" | "google";
+  provider: ByokProvider;
   maskedKey: string;
   model: string | null;
   updatedAt: string;
@@ -316,7 +317,7 @@ export function listByokKeys(userId: string): Promise<{ keys: ByokKeyMetadataDto
 
 export function saveServerByokKey(
   userId: string,
-  input: { provider: "openai" | "google"; apiKey: string; model?: string }
+  input: { provider: ByokProvider; apiKey: string; model?: string }
 ): Promise<{ key: ByokKeyMetadataDto }> {
   return requestJson<{ key: ByokKeyMetadataDto }>("/api/byok/keys", {
     method: "POST",
@@ -327,7 +328,7 @@ export function saveServerByokKey(
 
 export function revokeServerByokKey(
   userId: string,
-  provider: "openai" | "google"
+  provider: ByokProvider
 ): Promise<void> {
   return requestJson<void>(`/api/byok/keys/${encodeURIComponent(provider)}`, {
     method: "DELETE",
@@ -337,7 +338,7 @@ export function revokeServerByokKey(
 
 export function testByokKey(
   userId: string,
-  input: { provider: "openai" | "google"; apiKey?: string; model?: string }
+  input: { provider: ByokProvider; apiKey?: string; model?: string }
 ): Promise<{ ok: boolean; provider: string; latencyMs?: number; error?: string }> {
   return requestJson<{ ok: boolean; provider: string; latencyMs?: number; error?: string }>(
     "/api/byok/test",

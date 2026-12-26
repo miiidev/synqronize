@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { createOpenAI } from "@ai-sdk/openai";
 import { generateText } from "ai";
+import { createByokLanguageModel, type ByokProvider } from "./byokVault.js";
 
 export type TaskPriority = "HIGH" | "MEDIUM" | "LOW";
 
@@ -223,24 +222,34 @@ function extractJsonObject(raw: string): Record<string, unknown> {
 }
 
 export function createVercelAiGenerator(options?: {
-  provider?: "openai" | "google";
+  provider?: ByokProvider;
   apiKey?: string;
   model?: string;
 }): AiGenerator | null {
-  const geminiKey = options?.provider === "google" ? options.apiKey : process.env.GEMINI_API_KEY;
-  const openaiKey = options?.provider === "openai" ? options.apiKey : process.env.OPENAI_API_KEY;
+  let activeProvider: ByokProvider | undefined = options?.provider;
+  let activeKey: string | undefined = options?.apiKey;
 
-  const useGoogle =
-    options?.provider === "google" || (!options?.provider && Boolean(geminiKey));
-  const activeKey = useGoogle ? geminiKey : openaiKey;
+  if (!activeKey) {
+    if (!activeProvider && process.env.GEMINI_API_KEY) {
+      activeProvider = "google";
+      activeKey = process.env.GEMINI_API_KEY;
+    } else if (activeProvider === "google" && process.env.GEMINI_API_KEY) {
+      activeKey = process.env.GEMINI_API_KEY;
+    } else if (activeProvider === "openai" && process.env.OPENAI_API_KEY) {
+      activeKey = process.env.OPENAI_API_KEY;
+    } else if (!activeProvider && process.env.OPENAI_API_KEY) {
+      activeProvider = "openai";
+      activeKey = process.env.OPENAI_API_KEY;
+    }
+  }
 
   if (!activeKey) return null;
 
-  const model = useGoogle
-    ? createGoogleGenerativeAI({ apiKey: activeKey })(
-        options?.model ?? "gemini-2.5-flash"
-      )
-    : createOpenAI({ apiKey: activeKey })(options?.model ?? "gpt-4o-mini");
+  const model = createByokLanguageModel(
+    activeProvider ?? "google",
+    activeKey,
+    options?.model
+  );
 
   return {
     async parseBrief(input) {

@@ -1,4 +1,5 @@
 import {
+  BYOK_PROVIDER_OPTIONS,
   buildByokRequestHeaders,
   clearBrowserByokKey,
   formatByokBadge,
@@ -207,6 +208,7 @@ export function initWorkspace(): void {
     loadWorkspaceState(window.localStorage)
   );
   let activeModal: ModalMode | null = null;
+  let activeView: "workspace" | "settings" = "workspace";
   let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
   let isOffline = !navigator.onLine;
   let toastTimer: number | undefined;
@@ -245,6 +247,15 @@ export function initWorkspace(): void {
     if (badge) {
       badge.textContent = formatByokBadge(byokConfig);
     }
+  }
+
+  function renderSettingsGearState(): void {
+    const gearBtn = document.getElementById("sidebar-settings-btn");
+    if (!gearBtn) return;
+    gearBtn.className =
+      activeView === "settings"
+        ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]"
+        : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]";
   }
 
   function renderPresence(): void {
@@ -538,7 +549,226 @@ export function initWorkspace(): void {
     treeContainerEl!.innerHTML = `<div class="space-y-2">${html}</div>`;
   }
 
+  function renderSettingsPage(): void {
+    renderSettingsGearState();
+    const manageMembersBtn = document.getElementById("manage-members-btn");
+    if (manageMembersBtn) {
+      manageMembersBtn.classList.add("hidden");
+      manageMembersBtn.classList.remove("inline-flex");
+    }
+
+    centerHeaderEl!.innerHTML = `
+      <span class="font-mono-code font-medium text-[#64748b]">SYNQRONIZE</span>
+      <span class="text-[#cbd5e1]">/</span>
+      <span class="font-semibold text-[#111827]">Settings</span>
+    `;
+
+    const selectedOpt =
+      BYOK_PROVIDER_OPTIONS.find((p) => p.id === byokConfig.provider) ??
+      BYOK_PROVIDER_OPTIONS[0];
+    const providerPillsHtml = BYOK_PROVIDER_OPTIONS.map((p) => {
+      const active = p.id === byokConfig.provider;
+      return `
+        <button
+          type="button"
+          data-action="select-byok-provider"
+          data-provider="${p.id}"
+          class="rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+            active
+              ? "border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
+              : "border-[#e5e7eb] bg-[#f7f8fa] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]"
+          }"
+        >${escapeHtml(p.label)}</button>
+      `;
+    }).join("");
+
+    const providerOptionsHtml = BYOK_PROVIDER_OPTIONS.map(
+      (p) =>
+        `<option value="${p.id}" ${byokConfig.provider === p.id ? "selected" : ""}>${escapeHtml(p.label)}</option>`
+    ).join("");
+
+    centerBodyEl!.innerHTML = `
+      <div class="mx-auto max-w-3xl space-y-5 p-6 sm:p-8">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 class="text-xl font-bold text-[#111827]">Settings</h1>
+            <p class="mt-0.5 text-xs text-[#4b5563]">Manage your profile, AI provider keys, and workspace preferences.</p>
+          </div>
+          <button
+            type="button"
+            data-action="close-settings"
+            class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] hover:text-[#111827]"
+          >
+            ← Back to Workspace
+          </button>
+        </div>
+
+        <!-- Profile & Account -->
+        <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <div class="flex min-w-0 items-center gap-3.5">
+            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#c7cefa] bg-[#eef0ff] text-sm font-bold text-[#3b49df]">
+              ${escapeHtml(currentUser?.avatarInitials ?? "SY")}
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="truncate text-sm font-semibold text-[#111827]">${escapeHtml(currentUser?.name ?? "Signed In")}</h2>
+                <span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Neon Auth</span>
+              </div>
+              <p class="mt-0.5 truncate text-xs text-[#4b5563]">${escapeHtml(currentUser?.email ?? "")}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-action="sign-out"
+            class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2 text-xs font-semibold text-[#be123c] hover:bg-white"
+          >
+            Sign Out
+          </button>
+        </section>
+
+        <!-- Bring Your Own Key (BYOK) AI -->
+        <form id="settings-byok-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[#111827]">Bring Your Own Key (BYOK) AI</h2>
+            <span id="byok-status-badge" class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#3b49df]">${escapeHtml(formatByokBadge(byokConfig))}</span>
+          </div>
+
+          <div class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] p-3 text-xs text-[#4b5563]">
+            Keys are never logged or returned in plaintext. Choose Browser <code>localStorage</code> or Server AES-256-GCM encryption.
+          </div>
+
+          <div class="flex flex-wrap gap-2">${providerPillsHtml}</div>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-xs">
+              <span class="font-medium text-[#4b5563]">Provider</span>
+              <select id="settings-byok-provider" name="provider" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+                ${providerOptionsHtml}
+              </select>
+            </label>
+            <label class="block text-xs">
+              <span class="font-medium text-[#4b5563]">Storage Mode</span>
+              <select name="storageMode" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+                <option value="browser" ${byokConfig.storageMode === "browser" ? "selected" : ""}>Browser localStorage</option>
+                <option value="server" ${byokConfig.storageMode === "server" ? "selected" : ""}>Server Encrypted (AES-256-GCM)</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="block text-xs">
+            <span class="font-medium text-[#4b5563]">API Key (${escapeHtml(selectedOpt.label)} · default model: <code class="font-mono-code text-[11px]">${escapeHtml(selectedOpt.defaultModel)}</code>)</span>
+            <input id="byok-key-input" name="apiKey" type="password" value="${escapeHtml(byokConfig.browserApiKey)}" placeholder="${escapeHtml(selectedOpt.placeholder)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          </label>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-2.5">
+              <button type="button" data-action="settings-byok-ping" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+                Test Connection
+              </button>
+              <span id="byok-ping-status" class="hidden text-xs"></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" data-action="settings-byok-revoke" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-1.5 text-xs font-medium text-[#be123c] hover:bg-white">
+                Revoke Key
+              </button>
+              <button type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+                Save Key Config
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Installable Desktop App & Offline Cache -->
+        <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <div>
+            <h2 class="text-sm font-semibold text-[#111827]">Installable Desktop App &amp; Offline Cache</h2>
+            <p class="mt-0.5 text-xs text-[#4b5563]">Access cached courses and deadlines even without an internet connection.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="settings-pwa-install-btn"
+              type="button"
+              class="${deferredInstallPrompt ? "" : "hidden "}rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white"
+            >
+              Install App
+            </button>
+            <button
+              type="button"
+              data-action="clear-local-cache"
+              class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
+            >
+              Clear Cache
+            </button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    const providerSelect = document.getElementById("settings-byok-provider") as HTMLSelectElement | null;
+    providerSelect?.addEventListener("change", () => {
+      byokConfig = { ...byokConfig, provider: providerSelect.value as ByokProvider };
+      saveByokConfig(window.localStorage, byokConfig);
+      renderSettingsPage();
+    });
+
+    const settingsByokForm = document.getElementById("settings-byok-form") as HTMLFormElement | null;
+    settingsByokForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(settingsByokForm);
+      const provider = String(fd.get("provider") ?? "google") as ByokProvider;
+      const storageMode = String(fd.get("storageMode") ?? "browser") as ByokStorageMode;
+      const apiKey = String(fd.get("apiKey") ?? "").trim();
+      const submitBtn = settingsByokForm.querySelector<HTMLButtonElement>("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Saving…");
+
+      try {
+        if (storageMode === "server") {
+          if (apiKey) {
+            await saveServerByokKey(byokConfig.userId, { provider, apiKey });
+          }
+          const serverKeys = await listByokKeys(byokConfig.userId);
+          byokConfig = {
+            ...byokConfig,
+            provider,
+            storageMode,
+            browserApiKey: "",
+            serverHasKey: serverKeys.keys.some((k) => k.provider === provider),
+          };
+          saveByokConfig(window.localStorage, byokConfig);
+          showToast(`Saved encrypted ${provider} key`);
+        } else {
+          byokConfig = {
+            ...byokConfig,
+            provider,
+            storageMode: "browser",
+            browserApiKey: apiKey,
+          };
+          saveByokConfig(window.localStorage, byokConfig);
+          showToast(apiKey ? `Saved ${provider} key in browser` : "BYOK cleared");
+        }
+        renderSettingsPage();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to save key", "error");
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+    });
+
+    document.getElementById("settings-pwa-install-btn")?.addEventListener("click", async () => {
+      if (!deferredInstallPrompt) return;
+      await deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      renderSettingsPage();
+    });
+  }
+
   function renderCenterWorkspace(): void {
+    renderSettingsGearState();
+    if (activeView === "settings") {
+      renderSettingsPage();
+      return;
+    }
     if (isInitialLoading && courses.length === 0) {
       centerHeaderEl!.innerHTML = `
         <div class="skeleton-bar h-4 w-48"></div>
@@ -1250,6 +1480,10 @@ export function initWorkspace(): void {
     } else if (mode.kind === "byok-settings") {
       modalTitleEl.textContent = "Bring Your Own Key (BYOK) AI Settings";
       modalSubmitEl.textContent = "Save Key Config";
+      const providerOptionsHtml = BYOK_PROVIDER_OPTIONS.map(
+        (p) =>
+          `<option value="${p.id}" ${byokConfig.provider === p.id ? "selected" : ""}>${escapeHtml(p.label)}</option>`
+      ).join("");
       modalFieldsEl.innerHTML = `
         <div class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] p-3 text-[11px] text-[#4b5563]">
           Keys are never logged or returned in plaintext. Choose Browser <code>localStorage</code> or Server AES-256-GCM encryption.
@@ -1258,8 +1492,7 @@ export function initWorkspace(): void {
           <label class="block text-xs">
             <span class="font-medium text-[#4b5563]">Provider</span>
             <select name="provider" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827]">
-              <option value="google" ${byokConfig.provider === "google" ? "selected" : ""}>Google Gemini</option>
-              <option value="openai" ${byokConfig.provider === "openai" ? "selected" : ""}>OpenAI</option>
+              ${providerOptionsHtml}
             </select>
           </label>
           <label class="block text-xs">
@@ -1688,12 +1921,66 @@ export function initWorkspace(): void {
       });
       renderHierarchyTree();
     } else if (action === "select-assignment" && target.dataset.id) {
+      activeView = "workspace";
       persistState({
         ...state,
         selectedAssignmentId: target.dataset.id,
         activeMobilePane: "workspace",
       });
       renderAll();
+    } else if (action === "open-settings") {
+      activeView = activeView === "settings" ? "workspace" : "settings";
+      persistState({ ...state, activeMobilePane: "workspace" });
+      applyResponsiveLayout();
+      renderCenterWorkspace();
+    } else if (action === "close-settings") {
+      activeView = "workspace";
+      renderCenterWorkspace();
+    } else if (action === "select-byok-provider" && target.dataset.provider) {
+      const nextProvider = target.dataset.provider as ByokProvider;
+      byokConfig = { ...byokConfig, provider: nextProvider };
+      saveByokConfig(window.localStorage, byokConfig);
+      renderSettingsPage();
+    } else if (action === "settings-byok-ping") {
+      const settingsForm = document.getElementById("settings-byok-form") as HTMLFormElement | null;
+      if (settingsForm) {
+        const fd = new FormData(settingsForm);
+        const provider = String(fd.get("provider") ?? "google") as ByokProvider;
+        const apiKey = String(fd.get("apiKey") ?? "").trim() || undefined;
+        const statusEl = document.getElementById("byok-ping-status");
+        if (statusEl) {
+          statusEl.textContent = "Testing provider connection…";
+          statusEl.className = "text-xs text-[#4b5563]";
+        }
+        void testByokKey(byokConfig.userId, { provider, apiKey })
+          .then((res) => {
+            if (statusEl) {
+              statusEl.textContent = `✓ Connected to ${res.provider} (${res.latencyMs ?? 0}ms)`;
+              statusEl.className = "text-xs font-medium text-[#0f766e]";
+            }
+          })
+          .catch((err) => {
+            if (statusEl) {
+              statusEl.textContent = `✕ ${err instanceof Error ? err.message : "Ping failed"}`;
+              statusEl.className = "text-xs font-medium text-[#be123c]";
+            }
+          });
+      }
+    } else if (action === "settings-byok-revoke") {
+      const settingsForm = document.getElementById("settings-byok-form") as HTMLFormElement | null;
+      const provider = settingsForm
+        ? (String(new FormData(settingsForm).get("provider") ?? "google") as ByokProvider)
+        : byokConfig.provider;
+      byokConfig = clearBrowserByokKey(window.localStorage, {
+        ...byokConfig,
+        serverHasKey: false,
+      });
+      void revokeServerByokKey(byokConfig.userId, provider).catch(() => {});
+      showToast(`Revoked ${provider} key`);
+      renderSettingsPage();
+    } else if (action === "clear-local-cache") {
+      window.localStorage.removeItem("synqronize:courses:cache:v1");
+      showToast("Local workspace cache cleared");
     } else if (action === "switch-tab" && target.dataset.tab) {
       persistState({
         ...state,
@@ -1890,6 +2177,7 @@ export function initWorkspace(): void {
     } else if (action === "sign-out") {
       void signOutApi().finally(() => {
         currentUser = null;
+        activeView = "workspace";
         courses = [];
         window.localStorage.removeItem("synqronize:courses:cache:v1");
         realtime.disconnect();

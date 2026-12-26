@@ -1,5 +1,69 @@
-export type ByokProvider = "openai" | "google";
+export type ByokProvider =
+  | "google"
+  | "openai"
+  | "openrouter"
+  | "groq"
+  | "deepseek"
+  | "xai";
+
 export type ByokStorageMode = "browser" | "server";
+
+export interface ByokProviderOption {
+  id: ByokProvider;
+  label: string;
+  shortLabel: string;
+  placeholder: string;
+  defaultModel: string;
+}
+
+export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
+  {
+    id: "google",
+    label: "Google Gemini",
+    shortLabel: "Gemini",
+    placeholder: "AIza...",
+    defaultModel: "gemini-2.5-flash",
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    shortLabel: "OpenAI",
+    placeholder: "sk-...",
+    defaultModel: "gpt-4o-mini",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    shortLabel: "OpenRouter",
+    placeholder: "sk-or-...",
+    defaultModel: "openai/gpt-4o-mini",
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    shortLabel: "Groq",
+    placeholder: "gsk_...",
+    defaultModel: "llama-3.3-70b-versatile",
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    shortLabel: "DeepSeek",
+    placeholder: "sk-...",
+    defaultModel: "deepseek-chat",
+  },
+  {
+    id: "xai",
+    label: "xAI (Grok)",
+    shortLabel: "xAI",
+    placeholder: "xai-...",
+    defaultModel: "grok-2-latest",
+  },
+] as const;
+
+const VALID_BYOK_PROVIDERS = new Set<string>(
+  BYOK_PROVIDER_OPTIONS.map((p) => p.id)
+);
 
 export interface ByokLocalConfig {
   storageMode: ByokStorageMode;
@@ -34,7 +98,9 @@ export function loadByokConfig(storage: Storage | null | undefined): ByokLocalCo
     const storageMode: ByokStorageMode =
       parsed.storageMode === "server" ? "server" : "browser";
     const provider: ByokProvider =
-      parsed.provider === "openai" ? "openai" : "google";
+      typeof parsed.provider === "string" && VALID_BYOK_PROVIDERS.has(parsed.provider)
+        ? (parsed.provider as ByokProvider)
+        : "google";
 
     return {
       storageMode,
@@ -91,7 +157,8 @@ export function buildByokRequestHeaders(
 }
 
 export function formatByokBadge(config: ByokLocalConfig): string {
-  const providerLabel = config.provider === "openai" ? "OpenAI" : "Gemini";
+  const option = BYOK_PROVIDER_OPTIONS.find((p) => p.id === config.provider);
+  const providerLabel = option?.shortLabel ?? "Gemini";
   if (config.storageMode === "browser" && config.browserApiKey.trim()) {
     return `BYOK · ${providerLabel} (Browser)`;
   }

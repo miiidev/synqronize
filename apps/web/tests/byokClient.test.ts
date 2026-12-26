@@ -85,5 +85,22 @@ describe("byokClient", () => {
     expect(formatByokBadge(serverCfg)).toBe("BYOK · OpenAI (Encrypted)");
 
     expect(formatByokBadge(createDefaultByokConfig())).toBe("Autopilot · Default");
+
+    const openrouterCfg = {
+      ...browserCfg,
+      storageMode: "browser" as const,
+      provider: "openrouter" as const,
+      browserApiKey: "sk-or-v1-test",
+    };
+    saveByokConfig(createMemoryStorage(), openrouterCfg);
+    expect(formatByokBadge(openrouterCfg)).toBe("BYOK · OpenRouter (Browser)");
+
+    const groqCfg = {
+      ...browserCfg,
+      storageMode: "server" as const,
+      provider: "groq" as const,
+      serverHasKey: true,
+    };
+    expect(formatByokBadge(groqCfg)).toBe("BYOK · Groq (Encrypted)");
   });
 });

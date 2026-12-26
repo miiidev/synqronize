@@ -6,6 +6,7 @@ import {
   decryptApiKey,
   encryptApiKey,
   maskApiKey,
+  parseByokProvider,
   sanitizeErrorMessage,
 } from "../src/lib/byokVault.js";
 
@@ -43,6 +44,12 @@ describe("BYOK AES-256-GCM encryption & redaction", () => {
     );
     expect(sanitized).not.toContain(raw);
     expect(sanitized).toContain("[REDACTED]");
+
+    expect(parseByokProvider("openrouter")).toBe("openrouter");
+    expect(parseByokProvider("groq")).toBe("groq");
+    expect(parseByokProvider("deepseek")).toBe("deepseek");
+    expect(parseByokProvider("xai")).toBe("xai");
+    expect(sanitizeErrorMessage("bad key gsk_1234567890abcdef and xai-1234567890abcdef")).not.toContain("1234567890abcdef");
   });
 });
 

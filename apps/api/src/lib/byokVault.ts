@@ -4,8 +4,53 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { PrismaClient } from "@prisma/client";
 import { generateText } from "ai";
 
-export const BYOK_PROVIDERS = ["openai", "google"] as const;
+export const BYOK_PROVIDERS = [
+  "openai",
+  "google",
+  "openrouter",
+  "groq",
+  "deepseek",
+  "xai",
+] as const;
 export type ByokProvider = (typeof BYOK_PROVIDERS)[number];
+
+const OPENAI_COMPAT_ENDPOINTS: Record<
+  Exclude<ByokProvider, "google">,
+  { baseURL?: string; defaultModel: string }
+> = {
+  openai: { defaultModel: "gpt-4o-mini" },
+  openrouter: {
+    baseURL: "https://openrouter.ai/api/v1",
+    defaultModel: "openai/gpt-4o-mini",
+  },
+  groq: {
+    baseURL: "https://api.groq.com/openai/v1",
+    defaultModel: "llama-3.3-70b-versatile",
+  },
+  deepseek: {
+    baseURL: "https://api.deepseek.com/v1",
+    defaultModel: "deepseek-chat",
+  },
+  xai: {
+    baseURL: "https://api.x.ai/v1",
+    defaultModel: "grok-2-latest",
+  },
+};
+
+export function createByokLanguageModel(
+  provider: ByokProvider,
+  apiKey: string,
+  model?: string | null
+) {
+  if (provider === "google") {
+    return createGoogleGenerativeAI({ apiKey })(model || "gemini-2.5-flash");
+  }
+  const cfg = OPENAI_COMPAT_ENDPOINTS[provider];
+  return createOpenAI({
+    apiKey,
+    ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
+  })(model || cfg.defaultModel);
+}
 
 export interface EncryptedSecret {
   iv: string;
@@ -88,7 +133,10 @@ export function sanitizeErrorMessage(message: string, rawKey?: string): string {
   if (rawKey && rawKey.trim().length > 0) {
     clean = clean.split(rawKey.trim()).join("[REDACTED]");
   }
-  clean = clean.replace(/\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,})\b/g, "[REDACTED]");
+  clean = clean.replace(
+    /\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,})\b/g,
+    "[REDACTED]"
+  );
   return clean;
 }
 
@@ -272,10 +320,7 @@ export function createPrismaByokStore(
 
 export const defaultByokPing: ByokPingFn = async (provider, apiKey, model) => {
   const started = Date.now();
-  const llm =
-    provider === "google"
-      ? createGoogleGenerativeAI({ apiKey })(model || "gemini-2.5-flash")
-      : createOpenAI({ apiKey })(model || "gpt-4o-mini");
+  const llm = createByokLanguageModel(provider, apiKey, model);
 
   await generateText({
     model: llm,
