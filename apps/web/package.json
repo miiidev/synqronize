@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "dev": "node scripts/copy-pdf-worker.mjs && astro dev",
+    "build": "node scripts/copy-pdf-worker.mjs && astro build",
     "preview": "astro preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
@@ -13,6 +13,8 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.1.6",
     "astro": "^5.7.12",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438",
     "socket.io-client": "^4.8.4",
     "tailwindcss": "^4.1.6"
   },

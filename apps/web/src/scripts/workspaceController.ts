@@ -16,6 +16,7 @@ import {
   formatPresenceLabel,
   type PresenceMember,
 } from "../lib/collabState.js";
+import { extractBriefFileClient } from "../lib/docExtract.js";
 import { RealtimeClient } from "../lib/realtimeClient.js";
 import {
   computeWorkloadPercentages,
@@ -950,7 +951,7 @@ export function initWorkspace(): void {
             <span class="inline-block rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#3b49df]">PDF · SCREENSHOT · RUBRIC TEXT</span>
             <span class="mt-2 block text-sm font-semibold text-[#111827]">Drop your assignment brief here, or click to browse</span>
             <span class="mt-0.5 block text-xs text-[#64748b]">AI extracts title, due date, grading weight, rubric checklist &amp; balanced tasks</span>
-            <input id="home-brief-file" type="file" accept=".pdf,image/*" class="mx-auto mt-3 block w-full max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
+            <input id="home-brief-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="mx-auto mt-3 block w-full max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
           </label>
 
           <textarea
@@ -1035,7 +1036,7 @@ export function initWorkspace(): void {
       }
 
       const submitBtn = homeForm.querySelector<HTMLButtonElement>("button[type='submit']");
-      setButtonBusy(submitBtn, true, "Analyzing brief…");
+      setButtonBusy(submitBtn, true, file ? "Reading file…" : "Analyzing brief…");
 
       try {
         let selectedCourseId = String(fd.get("courseId") ?? "");
@@ -1056,16 +1057,24 @@ export function initWorkspace(): void {
               ? [currentUser.name]
               : ["You"];
 
+        let extractedText = "";
         let fileBase64: string | undefined;
         let mimeType: string | undefined;
         let fileName = "Pasted Brief";
         if (file) {
-          ({ fileBase64, mimeType, fileName } = await readFileAsBase64(file));
+          const extracted = await extractBriefFileClient(file);
+          extractedText = extracted.extractedText ?? "";
+          fileBase64 = extracted.fileBase64;
+          mimeType = extracted.mimeType;
+          fileName = extracted.fileName;
+          setButtonBusy(submitBtn, true, "Analyzing brief…");
         }
+
+        const combinedText = [briefText, extractedText].filter(Boolean).join("\n\n").trim();
 
         const parsed = await parseAssignmentBrief(
           {
-            text: briefText || undefined,
+            text: combinedText || undefined,
             fileBase64,
             mimeType,
             fileName,
@@ -1074,21 +1083,22 @@ export function initWorkspace(): void {
           buildByokRequestHeaders(byokConfig)
         );
 
-        const rawFirstLine = (briefText.split(/\r?\n/)[0] ?? "")
+        const rawFirstLine = (combinedText.split(/\r?\n/)[0] ?? "")
           .replace(/\s*\((?:weight|due)[^)]*\)\s*/gi, " ")
           .replace(/\s+/g, " ")
           .slice(0, 80)
           .trim();
         const inferredTitle =
-          file?.name
+          parsed.title?.trim() ||
+          (file?.name
             ? file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ")
-            : rawFirstLine || "New Group Project";
+            : rawFirstLine || "New Group Project");
 
         studioDraft = {
           courseId: targetCourse.id,
           title: inferredTitle,
           fileName,
-          briefText,
+          briefText: combinedText,
           weightPct: parsed.weightPct ?? 20,
           dueAt: parsed.dueAt ?? null,
           teamMembers: defaultMembers,
@@ -1101,6 +1111,9 @@ export function initWorkspace(): void {
         };
         activeView = "studio";
         renderMainCanvas();
+        if (parsed.warning) {
+          showToast(parsed.warning, "error");
+        }
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to analyze brief", "error");
       } finally {
@@ -1747,7 +1760,7 @@ export function initWorkspace(): void {
             </form>
             <label class="block cursor-pointer rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-center text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]">
               <span>Re-upload / Parse Brief PDF</span>
-              <input id="workspace-reparse-file" type="file" accept=".pdf,image/*" class="hidden" />
+              <input id="workspace-reparse-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="hidden" />
             </label>
           </section>
 
@@ -1843,11 +1856,17 @@ export function initWorkspace(): void {
     reparseInput?.addEventListener("change", async () => {
       const file = reparseInput.files?.[0];
       if (!file) return;
-      showToast("Parsing brief PDF…");
+      showToast("Reading & parsing brief…");
       try {
-        const { fileBase64, mimeType, fileName } = await readFileAsBase64(file);
+        const extracted = await extractBriefFileClient(file);
         const parsed = await parseAssignmentBrief(
-          { fileBase64, mimeType, fileName, teamMembers: assigneeChoices },
+          {
+            text: extracted.extractedText || undefined,
+            fileBase64: extracted.fileBase64,
+            mimeType: extracted.mimeType,
+            fileName: extracted.fileName,
+            teamMembers: assigneeChoices,
+          },
           buildByokRequestHeaders(byokConfig)
         );
         const nextRubric: RubricItemNode[] = [

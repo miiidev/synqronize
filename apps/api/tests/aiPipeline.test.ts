@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import {
   auditReportHeuristic,
+  parseAndSplitBrief,
   parseBriefHeuristic,
   splitWorkloadFairly,
   summarizeCatchUpHeuristic,
   type AiGenerator,
 } from "../src/lib/aiPipeline.js";
+import { AiCallError, callProviderJson } from "../src/lib/aiClient.js";
 import {
   classifyAndRewritePublicUrl,
   extractDocxTextFromBuffer,
@@ -336,5 +338,95 @@ describe("Public Report Fetcher & AI Progress Auditor", () => {
     expect(okRes.body.sourceType).toBe("google-docs");
     expect(okRes.body.overallProgressPct).toBe(75);
     expect(okRes.body.rubricResults[0].suggestedChecked).toBe(true);
+  });
+});
+
+describe("Direct Provider JSON Client & Fallback Warnings", () => {
+  it("disables thinkingBudget on Gemini 2.5 Flash and retries without thinkingConfig if 400 rejects it", async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const mockFetch: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seenBodies.push(body);
+      if (seenBodies.length === 1) {
+        return new Response("Unknown field thinkingConfig", { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true,"title":"Lab 1"}' }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const res = await callProviderJson({
+      provider: "google",
+      apiKey: "AIza-test-key",
+      model: "gemini-2.5-flash",
+      systemPrompt: "Return JSON.",
+      userText: "hello",
+      fetchImpl: mockFetch,
+    });
+
+    expect(seenBodies).toHaveLength(2);
+    const firstGenCfg = seenBodies[0].generationConfig as Record<string, unknown>;
+    const secondGenCfg = seenBodies[1].generationConfig as Record<string, unknown>;
+    expect(firstGenCfg.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(secondGenCfg.thinkingConfig).toBeUndefined();
+    expect(res).toEqual({ ok: true, title: "Lab 1" });
+  });
+
+  it("retries OpenAI-compatible chat/completions without response_format on 400", async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const mockFetch: typeof fetch = async (url, init) => {
+      expect(String(url)).toContain("/chat/completions");
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seenBodies.push(body);
+      if (seenBodies.length === 1) {
+        return new Response("response_format json_object not supported", { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '```json\n{"summary":"Done"}\n```' } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const res = await callProviderJson({
+      provider: "openrouter",
+      apiKey: "sk-or-test",
+      model: "openai/gpt-4o-mini",
+      systemPrompt: "Return JSON.",
+      userText: "hello",
+      fetchImpl: mockFetch,
+    });
+
+    expect(seenBodies).toHaveLength(2);
+    expect(seenBodies[0].response_format).toEqual({ type: "json_object" });
+    expect(seenBodies[1].response_format).toBeUndefined();
+    expect(res).toEqual({ summary: "Done" });
+  });
+
+  it("returns human-readable warning when AI brief parsing fails and falls back to heuristic", async () => {
+    const failingGenerator: AiGenerator = {
+      async parseBrief() {
+        throw new AiCallError("timeout", undefined, "gemini-2.5-flash");
+      },
+      async summarizeCatchUp() {
+        return { headline: "", keyDecisions: [], actionItems: [], blockers: [] };
+      },
+    };
+
+    const result = await parseAndSplitBrief(
+      {
+        text: "Distributed Lab\n- Build RPC layer\n- Run chaos tests",
+        teamMembers: ["Syahmi"],
+      },
+      failingGenerator
+    );
+
+    expect(result.mode).toBe("heuristic");
+    expect(result.warning).toContain("too long to respond");
+    expect(result.tasks).toHaveLength(2);
   });
 });

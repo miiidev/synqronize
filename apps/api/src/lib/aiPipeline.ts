@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { generateText } from "ai";
-import { createByokLanguageModel, type ByokProvider } from "./byokVault.js";
+import { callProviderJson, describeAiError, PROVIDER_ENDPOINTS } from "./aiClient.js";
+import type { ByokProvider } from "./byokVault.js";
 
 export type TaskPriority = "HIGH" | "MEDIUM" | "LOW";
 
@@ -29,12 +29,14 @@ export interface SprintTask {
 
 export interface ParsedBriefResult {
   mode: "ai" | "heuristic";
+  title?: string | null;
   summary: string;
   weightPct: number | null;
   dueAt: string | null;
   requirements: string[];
   tasks: SprintTask[];
   memberLoads: Record<string, number>;
+  warning?: string;
 }
 
 export interface CatchUpInput {
@@ -87,10 +89,12 @@ export interface ReportAuditResult {
   rubricResults: ReportAuditRubricResult[];
   taskResults: ReportAuditTaskResult[];
   checkedAt: string;
+  warning?: string;
 }
 
 export interface AiGenerator {
   parseBrief(input: BriefInput): Promise<{
+    title?: string | null;
     summary: string;
     weightPct: number | null;
     dueAt: string | null;
@@ -264,17 +268,6 @@ export function summarizeCatchUpHeuristic(input: CatchUpInput): CatchUpSummary {
   };
 }
 
-function extractJsonObject(raw: string): Record<string, unknown> {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
-  const candidate = fenced ? fenced[1] : raw;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error("Model response did not contain valid JSON");
-  }
-  return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
-}
-
 export function createVercelAiGenerator(options?: {
   provider?: ByokProvider;
   apiKey?: string;
@@ -299,52 +292,37 @@ export function createVercelAiGenerator(options?: {
 
   if (!activeKey) return null;
 
-  const model = createByokLanguageModel(
-    activeProvider ?? "google",
-    activeKey,
-    options?.model
-  );
+  const provider: ByokProvider = activeProvider ?? "google";
+  const apiKey = activeKey;
+  const model = options?.model;
 
   return {
     async parseBrief(input) {
-      const contentParts: Array<
-        | { type: "text"; text: string }
-        | { type: "image"; image: string; mimeType?: string }
-        | { type: "file"; data: string; mediaType: string }
-      > = [
-        {
-          type: "text",
-          text:
-            `Extract assignment requirements and actionable sprint tasks as strict JSON with keys: ` +
-            `summary (string), weightPct (number|null), dueAt (ISO string|null), requirements (string[]), ` +
-            `tasks (Array<{title: string, estimatedHours: number, priority: "HIGH"|"MEDIUM"|"LOW"}>).\n\n` +
-            `Brief text:\n${input.text ?? "(see attached file)"}`,
-        },
-      ];
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const briefSlice = (input.text ?? "").slice(0, 12_000);
+      const systemPrompt =
+        `You are an academic assignment brief extractor. Today's date is ${todayIso}. ` +
+        `Extract structured metadata, rubric deliverables, and 3 to 8 concrete workflow tasks (0.5h to 4.0h each). ` +
+        `Never write any part of the assignment. Return STRICT JSON only with keys: ` +
+        `title (string|null), summary (string), weightPct (number|null), dueAt (ISO 8601 string|null), ` +
+        `requirements (string[]), tasks (Array<{title: string, estimatedHours: number, priority: "HIGH"|"MEDIUM"|"LOW"}>).`;
 
-      if (input.fileBase64 && input.mimeType) {
-        if (input.mimeType.startsWith("image/")) {
-          contentParts.push({
-            type: "image",
-            image: input.fileBase64,
-            mimeType: input.mimeType,
-          });
-        } else {
-          contentParts.push({
-            type: "file",
-            data: input.fileBase64,
-            mediaType: input.mimeType,
-          });
-        }
-      }
-
-      const { text } = await generateText({
+      const parsed = await callProviderJson({
+        provider,
+        apiKey,
         model,
-        messages: [{ role: "user", content: contentParts }],
+        systemPrompt,
+        userText: briefSlice
+          ? `Read this assignment brief and return structured JSON only:\n\n${briefSlice}`
+          : "Read the attached assignment brief file and return structured JSON only.",
+        fileBase64: input.fileBase64,
+        mimeType: input.mimeType,
+        maxTokens: 2048,
+        timeoutMs: 22_000,
       });
 
-      const parsed = extractJsonObject(text);
       return {
+        title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : null,
         summary: typeof parsed.summary === "string" ? parsed.summary : "Parsed assignment brief.",
         weightPct: typeof parsed.weightPct === "number" ? parsed.weightPct : null,
         dueAt: typeof parsed.dueAt === "string" ? parsed.dueAt : null,
@@ -356,15 +334,20 @@ export function createVercelAiGenerator(options?: {
     },
 
     async summarizeCatchUp(input) {
-      const { text } = await generateText({
+      const parsed = await callProviderJson({
+        provider,
+        apiKey,
         model,
-        prompt:
-          `Summarize the team's progress for "${input.assignmentTitle}" as strict JSON with keys: ` +
-          `headline (string), keyDecisions (string[]), actionItems (string[]), blockers (string[]).\n\n` +
-          `Live Doc:\n${input.docContent ?? "(empty)"}\n\n` +
+        systemPrompt:
+          `Summarize team progress as strict JSON with keys: ` +
+          `headline (string), keyDecisions (string[]), actionItems (string[]), blockers (string[]).`,
+        userText:
+          `Project: "${input.assignmentTitle}"\n\nLive Doc:\n${(input.docContent ?? "(empty)").slice(0, 8000)}\n\n` +
           `Chat:\n${(input.messages ?? []).map((m) => `${m.author}: ${m.text}`).join("\n")}`,
+        maxTokens: 1024,
+        timeoutMs: 18_000,
       });
-      const parsed = extractJsonObject(text);
+
       return {
         headline:
           typeof parsed.headline === "string"
@@ -384,23 +367,23 @@ export function createVercelAiGenerator(options?: {
 
     async auditReport(input) {
       const reportSlice = input.reportText.slice(0, 18_000);
-      const { text } = await generateText({
+      const parsed = await callProviderJson({
+        provider,
+        apiKey,
         model,
-        prompt:
-          `You are an academic project progress auditor. Evaluate the student team's draft report for "${input.assignmentTitle}" against the rubric deliverables and sprint tasks.\n` +
-          `Return STRICT JSON only with keys:\n` +
-          `- overallProgressPct (number 0-100)\n` +
-          `- summary (1-2 sentence assessment)\n` +
-          `- strengths (string[])\n` +
-          `- missingGaps (string[])\n` +
-          `- rubricResults (Array<{ id: string, status: "DONE"|"PARTIAL"|"MISSING", evidence: string }>)\n` +
-          `- taskResults (Array<{ id: string, status: "DONE"|"PARTIAL"|"MISSING", evidence: string }>)\n\n` +
+        systemPrompt:
+          `You are an academic project progress auditor. Evaluate the student team's draft report against the rubric deliverables and sprint tasks. ` +
+          `Return STRICT JSON only with keys: overallProgressPct (number 0-100), summary (1-2 sentences), strengths (string[]), missingGaps (string[]), ` +
+          `rubricResults (Array<{ id: string, status: "DONE"|"PARTIAL"|"MISSING", evidence: string }>), ` +
+          `taskResults (Array<{ id: string, status: "DONE"|"PARTIAL"|"MISSING", evidence: string }>).`,
+        userText:
+          `Assignment: "${input.assignmentTitle}"\n\n` +
           `Rubric Deliverables:\n${JSON.stringify(input.rubricItems.map((r) => ({ id: r.id, text: r.text })))}\n\n` +
           `Sprint Tasks:\n${JSON.stringify(input.tasks.map((t) => ({ id: t.id, title: t.title })))}\n\n` +
           `Draft Report Text:\n${reportSlice}`,
+        maxTokens: 2048,
+        timeoutMs: 22_000,
       });
-
-      const parsed = extractJsonObject(text);
       const normalizeStatus = (val: unknown): AuditItemStatus =>
         val === "DONE" || val === "PARTIAL" || val === "MISSING" ? val : "MISSING";
 
@@ -671,8 +654,11 @@ export async function auditReportProgress(
       checkedAt: new Date().toISOString(),
       ...aiResult,
     };
-  } catch {
-    return auditReportHeuristic(input);
+  } catch (err) {
+    return {
+      ...auditReportHeuristic(input),
+      warning: describeAiError(err),
+    };
   }
 }
 
@@ -693,6 +679,7 @@ export async function parseAndSplitBrief(
     );
     return {
       mode: "ai",
+      title: aiResult.title ?? null,
       summary: aiResult.summary,
       weightPct: aiResult.weightPct,
       dueAt: aiResult.dueAt,
@@ -700,8 +687,12 @@ export async function parseAndSplitBrief(
       tasks,
       memberLoads,
     };
-  } catch {
-    return parseBriefHeuristic(input);
+  } catch (err) {
+    const providerHint = PROVIDER_ENDPOINTS.google.label;
+    return {
+      ...parseBriefHeuristic(input),
+      warning: describeAiError(err, providerHint),
+    };
   }
 }
 

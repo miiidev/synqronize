@@ -42,7 +42,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+    let message =
+      res.status === 503
+        ? "Server timed out processing the request (503). Try a smaller brief or faster model."
+        : `Request failed (${res.status})`;
     try {
       const body = (await res.json()) as { error?: string };
       if (body?.error) message = body.error;
@@ -280,12 +283,14 @@ export interface SprintTaskDto {
 
 export interface ParsedBriefDto {
   mode: "ai" | "heuristic";
+  title?: string | null;
   summary: string;
   weightPct: number | null;
   dueAt: string | null;
   requirements: string[];
   tasks: SprintTaskDto[];
   memberLoads: Record<string, number>;
+  warning?: string;
 }
 
 export interface CatchUpSummaryDto {
@@ -355,6 +360,7 @@ export interface ReportAuditResponseDto {
   checkedAt: string;
   sourceType: "google-docs" | "word-online" | "github" | "upload";
   sourceUrl: string | null;
+  warning?: string;
 }
 
 export function checkReportProgress(

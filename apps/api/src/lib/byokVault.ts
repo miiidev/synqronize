@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { PrismaClient } from "@prisma/client";
-import { generateText } from "ai";
+import { pingProviderDirect } from "./aiClient.js";
 
 export const BYOK_PROVIDERS = [
   "openai",
@@ -319,20 +319,7 @@ export function createPrismaByokStore(
 }
 
 export const defaultByokPing: ByokPingFn = async (provider, apiKey, model) => {
-  const started = Date.now();
-  const llm = createByokLanguageModel(provider, apiKey, model);
-
-  await generateText({
-    model: llm,
-    prompt: "Reply with OK.",
-    maxOutputTokens: 5,
-  });
-
-  return {
-    ok: true,
-    provider,
-    latencyMs: Date.now() - started,
-  };
+  return pingProviderDirect(provider, apiKey, model);
 };
 
 export interface ResolvedByokCredentials {
