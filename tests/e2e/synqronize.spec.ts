@@ -573,6 +573,9 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       await signUpAndEnterWorkspace(pageA, "Owner Syahmi");
       await createCourseHierarchyViaApi(pageA.request, code);
       await pageA.reload();
+      await expect(pageA.locator("#hierarchy-tree")).toContainText(code, {
+        timeout: 15_000,
+      });
 
       // Open Manage Members modal & create invite link
       await expect(pageA.locator("#manage-members-btn")).toBeVisible({

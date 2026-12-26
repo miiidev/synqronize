@@ -654,8 +654,10 @@ export function initWorkspace(): void {
         const count = activeCourse.members?.length ?? 1;
         manageMembersBtn.textContent = `Team · ${count}`;
         manageMembersBtn.classList.remove("hidden");
+        manageMembersBtn.classList.add("inline-flex");
       } else {
         manageMembersBtn.classList.add("hidden");
+        manageMembersBtn.classList.remove("inline-flex");
       }
     }
 
