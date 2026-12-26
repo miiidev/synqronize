@@ -946,11 +946,11 @@ export function initWorkspace(): void {
             <p class="mt-1 text-xs text-[#4b5563]">Drop a PDF or rubric screenshot. Synqronize extracts deliverables, deadlines, and splits tasks fairly across your team.</p>
           </div>
 
-          <label class="brief-dropzone block cursor-pointer rounded-xl p-6 text-center">
+          <label class="brief-dropzone block cursor-pointer rounded-xl p-5 text-center sm:p-6">
             <span class="inline-block rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#3b49df]">PDF · SCREENSHOT · RUBRIC TEXT</span>
             <span class="mt-2 block text-sm font-semibold text-[#111827]">Drop your assignment brief here, or click to browse</span>
             <span class="mt-0.5 block text-xs text-[#64748b]">AI extracts title, due date, grading weight, rubric checklist &amp; balanced tasks</span>
-            <input id="home-brief-file" type="file" accept=".pdf,image/*" class="mx-auto mt-3 block max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
+            <input id="home-brief-file" type="file" accept=".pdf,image/*" class="mx-auto mt-3 block w-full max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
           </label>
 
           <textarea
@@ -962,10 +962,10 @@ export function initWorkspace(): void {
           ></textarea>
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="flex items-center gap-2 text-xs">
-                <span class="font-medium text-[#4b5563]">Course:</span>
-                <select id="home-course-select" name="courseId" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none">
+            <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <label class="flex min-w-0 max-w-full items-center gap-2 text-xs">
+                <span class="shrink-0 font-medium text-[#4b5563]">Course:</span>
+                <select id="home-course-select" name="courseId" class="min-w-0 max-w-full flex-1 truncate rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none sm:max-w-[260px]">
                   ${courseOptionsHtml}
                 </select>
               </label>
