@@ -58,6 +58,7 @@ import {
   updateCourse,
   updateSprintTask,
   updateTopic,
+  type ByokKeyMetadataDto,
   type ParsedBriefDto,
 } from "../lib/workspaceApi.js";
 import {
@@ -209,6 +210,7 @@ export function initWorkspace(): void {
   );
   let activeModal: ModalMode | null = null;
   let activeView: "workspace" | "settings" = "workspace";
+  let serverByokKeys: ByokKeyMetadataDto[] = [];
   let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
   let isOffline = !navigator.onLine;
   let toastTimer: number | undefined;
@@ -256,6 +258,26 @@ export function initWorkspace(): void {
       activeView === "settings"
         ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]"
         : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]";
+  }
+
+  async function syncServerByokKeys(): Promise<void> {
+    try {
+      const res = await listByokKeys(byokConfig.userId);
+      serverByokKeys = res.keys;
+      const hasActive = serverByokKeys.some((k) => k.provider === byokConfig.provider);
+      byokConfig = {
+        ...byokConfig,
+        storageMode: "server",
+        browserApiKey: "",
+        serverHasKey: hasActive,
+      };
+      saveByokConfig(window.localStorage, byokConfig);
+      if (activeView === "settings") {
+        renderSettingsPage();
+      }
+    } catch {
+      // ignore if offline or unauthenticated
+    }
   }
 
   function renderPresence(): void {
@@ -566,19 +588,28 @@ export function initWorkspace(): void {
     const selectedOpt =
       BYOK_PROVIDER_OPTIONS.find((p) => p.id === byokConfig.provider) ??
       BYOK_PROVIDER_OPTIONS[0];
+    const savedKeyMeta = serverByokKeys.find((k) => k.provider === selectedOpt.id);
+    const activeModel =
+      byokConfig.model || savedKeyMeta?.model || selectedOpt.defaultModel;
+    const isPresetModel = selectedOpt.models.some((m) => m.id === activeModel);
+
     const providerPillsHtml = BYOK_PROVIDER_OPTIONS.map((p) => {
       const active = p.id === byokConfig.provider;
+      const hasSaved = serverByokKeys.some((k) => k.provider === p.id);
       return `
         <button
           type="button"
           data-action="select-byok-provider"
           data-provider="${p.id}"
-          class="rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
             active
               ? "border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
               : "border-[#e5e7eb] bg-[#f7f8fa] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]"
           }"
-        >${escapeHtml(p.label)}</button>
+        >
+          ${hasSaved ? `<span class="h-1.5 w-1.5 rounded-full bg-[#0f766e]" title="Encrypted key saved"></span>` : ""}
+          <span>${escapeHtml(p.label)}</span>
+        </button>
       `;
     }).join("");
 
@@ -586,6 +617,14 @@ export function initWorkspace(): void {
       (p) =>
         `<option value="${p.id}" ${byokConfig.provider === p.id ? "selected" : ""}>${escapeHtml(p.label)}</option>`
     ).join("");
+
+    const modelOptionsHtml = [
+      ...selectedOpt.models.map(
+        (m) =>
+          `<option value="${escapeHtml(m.id)}" ${activeModel === m.id ? "selected" : ""}>${escapeHtml(m.label)}</option>`
+      ),
+      `<option value="__custom__" ${!isPresetModel ? "selected" : ""}>Custom model ID…</option>`,
+    ].join("");
 
     centerBodyEl!.innerHTML = `
       <div class="mx-auto max-w-3xl space-y-5 p-6 sm:p-8">
@@ -634,7 +673,7 @@ export function initWorkspace(): void {
           </div>
 
           <div class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] p-3 text-xs text-[#4b5563]">
-            Keys are never logged or returned in plaintext. Choose Browser <code>localStorage</code> or Server AES-256-GCM encryption.
+            Encrypted at rest with <strong>AES-256-GCM</strong>. Keys are never stored in your browser or returned in plaintext.
           </div>
 
           <div class="flex flex-wrap gap-2">${providerPillsHtml}</div>
@@ -647,17 +686,28 @@ export function initWorkspace(): void {
               </select>
             </label>
             <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Storage Mode</span>
-              <select name="storageMode" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
-                <option value="browser" ${byokConfig.storageMode === "browser" ? "selected" : ""}>Browser localStorage</option>
-                <option value="server" ${byokConfig.storageMode === "server" ? "selected" : ""}>Server Encrypted (AES-256-GCM)</option>
+              <span class="font-medium text-[#4b5563]">Model</span>
+              <select id="settings-byok-model" name="model" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+                ${modelOptionsHtml}
               </select>
             </label>
           </div>
 
+          <label id="settings-byok-custom-model-wrap" class="${isPresetModel ? "hidden " : ""}block text-xs">
+            <span class="font-medium text-[#4b5563]">Custom Model ID</span>
+            <input id="settings-byok-custom-model" name="customModel" type="text" value="${escapeHtml(isPresetModel ? "" : activeModel)}" placeholder="e.g. ${escapeHtml(selectedOpt.defaultModel)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          </label>
+
           <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">API Key (${escapeHtml(selectedOpt.label)} · default model: <code class="font-mono-code text-[11px]">${escapeHtml(selectedOpt.defaultModel)}</code>)</span>
-            <input id="byok-key-input" name="apiKey" type="password" value="${escapeHtml(byokConfig.browserApiKey)}" placeholder="${escapeHtml(selectedOpt.placeholder)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-[#4b5563]">API Key (${escapeHtml(selectedOpt.label)})</span>
+              ${
+                savedKeyMeta
+                  ? `<span class="font-mono-code rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Saved · ${escapeHtml(savedKeyMeta.maskedKey)}</span>`
+                  : `<span class="text-[11px] text-[#64748b]">No key saved yet</span>`
+              }
+            </div>
+            <input id="byok-key-input" name="apiKey" type="password" value="" placeholder="${savedKeyMeta ? `Leave blank to keep ${savedKeyMeta.maskedKey}, or paste new key…` : escapeHtml(selectedOpt.placeholder)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
           </label>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -706,9 +756,28 @@ export function initWorkspace(): void {
 
     const providerSelect = document.getElementById("settings-byok-provider") as HTMLSelectElement | null;
     providerSelect?.addEventListener("change", () => {
-      byokConfig = { ...byokConfig, provider: providerSelect.value as ByokProvider };
+      const nextProv = providerSelect.value as ByokProvider;
+      const nextMeta = serverByokKeys.find((k) => k.provider === nextProv);
+      const nextOpt = BYOK_PROVIDER_OPTIONS.find((p) => p.id === nextProv);
+      byokConfig = {
+        ...byokConfig,
+        provider: nextProv,
+        model: nextMeta?.model ?? nextOpt?.defaultModel,
+        serverHasKey: Boolean(nextMeta),
+      };
       saveByokConfig(window.localStorage, byokConfig);
       renderSettingsPage();
+    });
+
+    const modelSelect = document.getElementById("settings-byok-model") as HTMLSelectElement | null;
+    const customWrap = document.getElementById("settings-byok-custom-model-wrap");
+    modelSelect?.addEventListener("change", () => {
+      const isCustom = modelSelect.value === "__custom__";
+      customWrap?.classList.toggle("hidden", !isCustom);
+      if (!isCustom) {
+        byokConfig = { ...byokConfig, model: modelSelect.value };
+        saveByokConfig(window.localStorage, byokConfig);
+      }
     });
 
     const settingsByokForm = document.getElementById("settings-byok-form") as HTMLFormElement | null;
@@ -716,36 +785,39 @@ export function initWorkspace(): void {
       e.preventDefault();
       const fd = new FormData(settingsByokForm);
       const provider = String(fd.get("provider") ?? "google") as ByokProvider;
-      const storageMode = String(fd.get("storageMode") ?? "browser") as ByokStorageMode;
+      const rawModelSel = String(fd.get("model") ?? "");
+      const customModel = String(fd.get("customModel") ?? "").trim();
+      const resolvedOpt = BYOK_PROVIDER_OPTIONS.find((p) => p.id === provider);
+      const model =
+        rawModelSel === "__custom__"
+          ? customModel || resolvedOpt?.defaultModel
+          : rawModelSel || resolvedOpt?.defaultModel;
       const apiKey = String(fd.get("apiKey") ?? "").trim();
       const submitBtn = settingsByokForm.querySelector<HTMLButtonElement>("button[type='submit']");
       setButtonBusy(submitBtn, true, "Saving…");
 
       try {
-        if (storageMode === "server") {
-          if (apiKey) {
-            await saveServerByokKey(byokConfig.userId, { provider, apiKey });
-          }
-          const serverKeys = await listByokKeys(byokConfig.userId);
-          byokConfig = {
-            ...byokConfig,
-            provider,
-            storageMode,
-            browserApiKey: "",
-            serverHasKey: serverKeys.keys.some((k) => k.provider === provider),
-          };
-          saveByokConfig(window.localStorage, byokConfig);
-          showToast(`Saved encrypted ${provider} key`);
-        } else {
-          byokConfig = {
-            ...byokConfig,
-            provider,
-            storageMode: "browser",
-            browserApiKey: apiKey,
-          };
-          saveByokConfig(window.localStorage, byokConfig);
-          showToast(apiKey ? `Saved ${provider} key in browser` : "BYOK cleared");
-        }
+        await saveServerByokKey(byokConfig.userId, {
+          provider,
+          apiKey,
+          model,
+        });
+        const serverKeys = await listByokKeys(byokConfig.userId);
+        serverByokKeys = serverKeys.keys;
+        byokConfig = {
+          ...byokConfig,
+          provider,
+          model,
+          storageMode: "server",
+          browserApiKey: "",
+          serverHasKey: serverByokKeys.some((k) => k.provider === provider),
+        };
+        saveByokConfig(window.localStorage, byokConfig);
+        showToast(
+          apiKey
+            ? `Saved encrypted ${resolvedOpt?.shortLabel ?? provider} key`
+            : `Updated ${resolvedOpt?.shortLabel ?? provider} model`
+        );
         renderSettingsPage();
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to save key", "error");
@@ -1933,12 +2005,22 @@ export function initWorkspace(): void {
       persistState({ ...state, activeMobilePane: "workspace" });
       applyResponsiveLayout();
       renderCenterWorkspace();
+      if (activeView === "settings") {
+        void syncServerByokKeys();
+      }
     } else if (action === "close-settings") {
       activeView = "workspace";
       renderCenterWorkspace();
     } else if (action === "select-byok-provider" && target.dataset.provider) {
       const nextProvider = target.dataset.provider as ByokProvider;
-      byokConfig = { ...byokConfig, provider: nextProvider };
+      const nextMeta = serverByokKeys.find((k) => k.provider === nextProvider);
+      const nextOpt = BYOK_PROVIDER_OPTIONS.find((p) => p.id === nextProvider);
+      byokConfig = {
+        ...byokConfig,
+        provider: nextProvider,
+        model: nextMeta?.model ?? nextOpt?.defaultModel,
+        serverHasKey: Boolean(nextMeta),
+      };
       saveByokConfig(window.localStorage, byokConfig);
       renderSettingsPage();
     } else if (action === "settings-byok-ping") {
@@ -1946,13 +2028,20 @@ export function initWorkspace(): void {
       if (settingsForm) {
         const fd = new FormData(settingsForm);
         const provider = String(fd.get("provider") ?? "google") as ByokProvider;
+        const rawModelSel = String(fd.get("model") ?? "");
+        const customModel = String(fd.get("customModel") ?? "").trim();
+        const resolvedOpt = BYOK_PROVIDER_OPTIONS.find((p) => p.id === provider);
+        const model =
+          rawModelSel === "__custom__"
+            ? customModel || resolvedOpt?.defaultModel
+            : rawModelSel || resolvedOpt?.defaultModel;
         const apiKey = String(fd.get("apiKey") ?? "").trim() || undefined;
         const statusEl = document.getElementById("byok-ping-status");
         if (statusEl) {
           statusEl.textContent = "Testing provider connection…";
           statusEl.className = "text-xs text-[#4b5563]";
         }
-        void testByokKey(byokConfig.userId, { provider, apiKey })
+        void testByokKey(byokConfig.userId, { provider, apiKey, model })
           .then((res) => {
             if (statusEl) {
               statusEl.textContent = `✓ Connected to ${res.provider} (${res.latencyMs ?? 0}ms)`;
@@ -1973,9 +2062,15 @@ export function initWorkspace(): void {
         : byokConfig.provider;
       byokConfig = clearBrowserByokKey(window.localStorage, {
         ...byokConfig,
+        storageMode: "server",
         serverHasKey: false,
       });
-      void revokeServerByokKey(byokConfig.userId, provider).catch(() => {});
+      serverByokKeys = serverByokKeys.filter((k) => k.provider !== provider);
+      void revokeServerByokKey(byokConfig.userId, provider)
+        .catch(() => {})
+        .finally(() => {
+          void syncServerByokKeys();
+        });
       showToast(`Revoked ${provider} key`);
       renderSettingsPage();
     } else if (action === "clear-local-cache") {

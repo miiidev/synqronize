@@ -1132,15 +1132,32 @@ export function createApp(deps: AppDeps = {}): Express {
           ? req.headers["x-user-id"].trim()
           : "default-user";
       const provider = parseByokProvider(req.body?.provider);
-      const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+      let apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
       const model =
         typeof req.body?.model === "string" && req.body.model.trim()
           ? req.body.model.trim()
           : null;
 
-      if (!provider || apiKey.length < 8) {
+      if (!provider) {
         res.status(400).json({
-          error: "Valid provider (openai | google) and apiKey (min 8 chars) are required.",
+          error:
+            "Valid provider (google | openai | openrouter | groq | deepseek | xai) is required.",
+        });
+        return;
+      }
+
+      if (!apiKey) {
+        const existing = await byokStore.getDecryptedKey(userId, provider);
+        if (!existing) {
+          res.status(400).json({
+            error: "apiKey (min 8 chars) is required for a new provider key.",
+          });
+          return;
+        }
+        apiKey = existing.apiKey;
+      } else if (apiKey.length < 8) {
+        res.status(400).json({
+          error: "apiKey must be at least 8 characters.",
         });
         return;
       }
@@ -1184,7 +1201,10 @@ export function createApp(deps: AppDeps = {}): Express {
         : "default-user";
     const provider = parseByokProvider(req.body?.provider);
     if (!provider) {
-      res.status(400).json({ error: "Valid provider (openai | google) is required." });
+      res.status(400).json({
+        error:
+          "Valid provider (google | openai | openrouter | groq | deepseek | xai) is required.",
+      });
       return;
     }
 

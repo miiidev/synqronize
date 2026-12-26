@@ -77,6 +77,15 @@ describe("BYOK REST API, isolation, zero-leakage & routing", () => {
     expect(saveRes.body.key.provider).toBe("openai");
     expect(saveRes.body.key.maskedKey).toContain("••••");
 
+    // Updating only the model without re-sending apiKey preserves the encrypted key
+    const updateModelRes = await request(app)
+      .post("/api/byok/keys")
+      .set("X-User-Id", "user-a")
+      .send({ provider: "openai", model: "gpt-4o" });
+    expect(updateModelRes.status).toBe(201);
+    expect(updateModelRes.body.key.model).toBe("gpt-4o");
+    expect(JSON.stringify(updateModelRes.body)).not.toContain(rawOpenAiKey);
+
     const listUserA = await request(app)
       .get("/api/byok/keys")
       .set("X-User-Id", "user-a");

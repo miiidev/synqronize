@@ -8,12 +8,18 @@ export type ByokProvider =
 
 export type ByokStorageMode = "browser" | "server";
 
+export interface ByokModelOption {
+  id: string;
+  label: string;
+}
+
 export interface ByokProviderOption {
   id: ByokProvider;
   label: string;
   shortLabel: string;
   placeholder: string;
   defaultModel: string;
+  models: readonly ByokModelOption[];
 }
 
 export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
@@ -23,6 +29,11 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "Gemini",
     placeholder: "AIza...",
     defaultModel: "gemini-2.5-flash",
+    models: [
+      { id: "gemini-2.5-flash", label: "gemini-2.5-flash (Fast & balanced)" },
+      { id: "gemini-2.5-pro", label: "gemini-2.5-pro (Complex reasoning)" },
+      { id: "gemini-2.0-flash", label: "gemini-2.0-flash (Legacy fast)" },
+    ],
   },
   {
     id: "openai",
@@ -30,6 +41,11 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "OpenAI",
     placeholder: "sk-...",
     defaultModel: "gpt-4o-mini",
+    models: [
+      { id: "gpt-4o-mini", label: "gpt-4o-mini (Fast & affordable)" },
+      { id: "gpt-4o", label: "gpt-4o (Flagship)" },
+      { id: "o3-mini", label: "o3-mini (Reasoning)" },
+    ],
   },
   {
     id: "openrouter",
@@ -37,6 +53,13 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "OpenRouter",
     placeholder: "sk-or-...",
     defaultModel: "openai/gpt-4o-mini",
+    models: [
+      { id: "openai/gpt-4o-mini", label: "openai/gpt-4o-mini" },
+      { id: "anthropic/claude-3.7-sonnet", label: "anthropic/claude-3.7-sonnet" },
+      { id: "google/gemini-2.5-flash", label: "google/gemini-2.5-flash" },
+      { id: "deepseek/deepseek-chat", label: "deepseek/deepseek-chat" },
+      { id: "meta-llama/llama-3.3-70b-instruct", label: "meta-llama/llama-3.3-70b-instruct" },
+    ],
   },
   {
     id: "groq",
@@ -44,6 +67,11 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "Groq",
     placeholder: "gsk_...",
     defaultModel: "llama-3.3-70b-versatile",
+    models: [
+      { id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile" },
+      { id: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant" },
+      { id: "qwen-qwq-32b", label: "qwen-qwq-32b" },
+    ],
   },
   {
     id: "deepseek",
@@ -51,6 +79,10 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "DeepSeek",
     placeholder: "sk-...",
     defaultModel: "deepseek-chat",
+    models: [
+      { id: "deepseek-chat", label: "deepseek-chat (V3)" },
+      { id: "deepseek-reasoner", label: "deepseek-reasoner (R1)" },
+    ],
   },
   {
     id: "xai",
@@ -58,6 +90,10 @@ export const BYOK_PROVIDER_OPTIONS: readonly ByokProviderOption[] = [
     shortLabel: "xAI",
     placeholder: "xai-...",
     defaultModel: "grok-2-latest",
+    models: [
+      { id: "grok-2-latest", label: "grok-2-latest" },
+      { id: "grok-2-vision-1212", label: "grok-2-vision-1212" },
+    ],
   },
 ] as const;
 
@@ -68,6 +104,7 @@ const VALID_BYOK_PROVIDERS = new Set<string>(
 export interface ByokLocalConfig {
   storageMode: ByokStorageMode;
   provider: ByokProvider;
+  model?: string;
   browserApiKey: string;
   serverHasKey: boolean;
   userId: string;
@@ -102,7 +139,7 @@ export function loadByokConfig(storage: Storage | null | undefined): ByokLocalCo
         ? (parsed.provider as ByokProvider)
         : "google";
 
-    return {
+    const result: ByokLocalConfig = {
       storageMode,
       provider,
       browserApiKey:
@@ -114,6 +151,10 @@ export function loadByokConfig(storage: Storage | null | undefined): ByokLocalCo
           ? parsed.userId.trim()
           : defaults.userId,
     };
+    if (typeof parsed.model === "string" && parsed.model.trim()) {
+      result.model = parsed.model.trim();
+    }
+    return result;
   } catch {
     return defaults;
   }
