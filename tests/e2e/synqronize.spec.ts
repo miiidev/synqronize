@@ -254,8 +254,15 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
       .locator("select[data-action='reassign-task']")
       .first()
       .selectOption({ index: 0 });
-    await page.locator("button[data-action='rebalance-workspace-tasks']").click();
-    await expect(page.locator("#workspace-toast")).toContainText("Workload re-balanced");
+    await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/ai/split-workload") && res.request().method() === "POST"
+      ),
+      page.locator("button[data-action='rebalance-workspace-tasks']").click(),
+    ]);
+    await expect(page.locator("#workspace-toast")).toContainText("Workload re-balanced", {
+      timeout: 15_000,
+    });
 
     // Add rubric deliverable & toggle it
     await page
@@ -564,7 +571,8 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
 
     await page.locator("button[data-mobile-pane='schedule']").click();
     await expect(page.locator("#pane-center")).toBeVisible();
-    await expect(page.locator("#center-workspace-body")).toContainText("Schedule");
+    await expect(page.locator("#center-breadcrumb")).toContainText("Schedule");
+    await expect(page.locator("#center-workspace-body")).toContainText("UPCOMING DEADLINES");
 
     await context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
