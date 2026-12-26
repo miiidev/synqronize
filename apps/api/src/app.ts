@@ -1815,6 +1815,38 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  app.get("/api/courses/:courseId/team-availability", async (req, res, next) => {
+    try {
+      if (!(await requireCourseMember(req, res, req.params.courseId))) return;
+      if (!repo.listCourseMemberTimetables) {
+        res.status(200).json({ courseId: req.params.courseId, members: [] });
+        return;
+      }
+      const rows = await repo.listCourseMemberTimetables(req.params.courseId);
+      if (!rows) {
+        res.status(404).json({ error: "Course not found." });
+        return;
+      }
+      res.status(200).json({
+        courseId: req.params.courseId,
+        members: rows.map((m) => {
+          const classes = Array.isArray((m.timetable as { classes?: unknown }).classes)
+            ? ((m.timetable as { classes: unknown[] }).classes)
+            : [];
+          return {
+            userId: m.userId,
+            name: m.name,
+            avatarInitials: m.avatarInitials,
+            hasTimetable: classes.length > 0,
+            timetable: m.timetable,
+          };
+        }),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   const webDistDir = path.resolve(__dirname, "../../web/dist");
   if (fs.existsSync(webDistDir)) {
     app.use(

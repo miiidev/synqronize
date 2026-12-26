@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   autoScheduleUserTasks,
   buildScheduledPlanIcs,
+  buildTeamMeetingGCalUrl,
   computeDayFreeBlocks,
   DEFAULT_USER_TIMETABLE,
+  findTeamFreeOverlaps,
   parseTimetableIcs,
   type UserTimetable,
 } from "../src/lib/autoSchedule.js";
@@ -122,5 +124,45 @@ describe("autoSchedule (Lapang-style free-block engine)", () => {
     expect(classes).toHaveLength(2);
     expect(classes[0]).toMatchObject({ day: 0, start: "09:00", end: "11:00", name: "BIIT 1301 Lecture", venue: "ICT Lab 2" });
     expect(classes[1]).toMatchObject({ day: 2, start: "09:00", end: "11:00", name: "BIIT 1301 Lecture" });
+  });
+
+  it("intersects member timetables to find mutual 1h+ free team meeting slots", () => {
+    const syahmiTt: UserTimetable = {
+      ...DEFAULT_USER_TIMETABLE,
+      studyWindow: { start: "09:00", end: "17:00" },
+      classes: [
+        { id: "s1", day: 0, start: "09:00", end: "12:00", name: "Databases" },
+      ],
+    };
+    const ainaTt: UserTimetable = {
+      ...DEFAULT_USER_TIMETABLE,
+      studyWindow: { start: "09:00", end: "17:00" },
+      classes: [
+        { id: "a1", day: 0, start: "11:00", end: "14:00", name: "Networks" },
+        { id: "a2", day: 0, start: "16:00", end: "17:00", name: "Lab" },
+      ],
+    };
+
+    const res = findTeamFreeOverlaps({
+      members: [
+        { userId: "u1", name: "Syahmi", timetable: syahmiTt },
+        { userId: "u2", name: "Aina", timetable: ainaTt },
+      ],
+      minDurationMin: 60,
+    });
+
+    expect(res.memberCount).toBe(2);
+    expect(res.membersWithTimetable).toBe(2);
+    const monSlots = res.slots.filter((s) => s.day === 0);
+    expect(monSlots).toHaveLength(1);
+    expect(monSlots[0]).toMatchObject({ start: "14:00", end: "16:00", durationMin: 120 });
+
+    const gcal = buildTeamMeetingGCalUrl({
+      title: "CS401 Team Sync",
+      details: "Mutual free slot",
+      slot: monSlots[0],
+      today: "2026-11-08", // Sunday -> next Monday is 2026-11-09
+    });
+    expect(gcal).toContain("dates=20261109T140000%2F20261109T150000");
   });
 });

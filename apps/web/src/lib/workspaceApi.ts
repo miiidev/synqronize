@@ -436,6 +436,24 @@ export function saveUserTimetable(
   });
 }
 
+export interface TeamAvailabilityMemberDto {
+  userId: string;
+  name: string;
+  avatarInitials: string;
+  hasTimetable: boolean;
+  timetable: Record<string, unknown>;
+}
+
+export function fetchTeamAvailability(courseId: string): Promise<{
+  courseId: string;
+  members: TeamAvailabilityMemberDto[];
+}> {
+  return requestJson<{
+    courseId: string;
+    members: TeamAvailabilityMemberDto[];
+  }>(`/api/courses/${encodeURIComponent(courseId)}/team-availability`);
+}
+
 export interface ByokKeyMetadataDto {
   provider: ByokProvider;
   maskedKey: string;

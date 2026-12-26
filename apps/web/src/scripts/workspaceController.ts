@@ -2,7 +2,9 @@ import {
   addDaysStr,
   autoScheduleUserTasks,
   buildScheduledPlanIcs,
+  buildTeamMeetingGCalUrl,
   computeDayFreeBlocks,
+  findTeamFreeOverlaps,
   getMondayOfWeek,
   loadCachedTimetable,
   parseLocalDateStr,
@@ -14,6 +16,7 @@ import {
   toLocalDateStr,
   WEEKDAY_FULL,
   WEEKDAY_SHORT,
+  type TeamOverlapResult,
   type UserTimetable,
   type WeekdayIndex,
 } from "../lib/autoSchedule.js";
@@ -64,6 +67,7 @@ import {
   fetchCurrentUser,
   fetchHealth,
   fetchInvitePreview,
+  fetchTeamAvailability,
   fetchUserTimetable,
   getIcsExportUrl,
   listByokKeys,
@@ -311,6 +315,10 @@ export function initWorkspace(): void {
   const reportAuditByAssignment = new Map<
     string,
     { audit: ReportAuditResponseDto; prevWordCount: number | null; error?: string }
+  >();
+  const teamOverlapByCourse = new Map<
+    string,
+    { result: TeamOverlapResult; memberNames: string[] }
   >();
   let autoCheckOnReportScan = true;
   let reportAutoSyncAssignmentId: string | null = null;
@@ -854,7 +862,7 @@ export function initWorkspace(): void {
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
-                          class="hidden rounded p-0.5 text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] group-hover:inline-flex"
+                          class="inline-flex rounded p-0.5 text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
                         >${ICON_TRASH}</button>
                       </div>
                     </div>
@@ -877,10 +885,10 @@ export function initWorkspace(): void {
                 <span class="truncate text-[#75736d]">${escapeHtml(course.title)}</span>
               </button>
               <div class="flex items-center gap-0.5">
-                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="hidden rounded px-1.5 py-0.5 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] group-hover:inline-block">Team</button>
+                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="inline-block rounded px-1.5 py-0.5 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] lg:hidden lg:group-hover:inline-block">Team</button>
                 <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#141413] opacity-70 hover:bg-[#f1f0ec] hover:opacity-100">${ICON_PLUS}</button>
-                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#5c5b57] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
-                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] group-hover:inline-flex">${ICON_TRASH}</button>
+                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#5c5b57] hover:bg-white lg:hidden lg:group-hover:inline-flex">${ICON_EDIT}</button>
+                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
             </div>
             ${assignmentsHtml}
@@ -1214,11 +1222,11 @@ export function initWorkspace(): void {
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
-        <button type="button" data-action="nav-home" class="rounded-lg border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:bg-[#f7f6f3]">
-          ← Re-upload
+        <button type="button" data-action="nav-home" class="rounded-lg border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:bg-[#f7f6f3] sm:px-3">
+          <span class="sm:hidden">← Back</span><span class="hidden sm:inline">← Re-upload</span>
         </button>
-        <button type="button" data-action="launch-studio-project" class="rounded-lg bg-[#141413] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]">
-          Launch Project &amp; Copy Invite Link →
+        <button type="button" data-action="launch-studio-project" class="rounded-lg bg-[#141413] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b] sm:px-3.5">
+          <span class="sm:hidden">Launch →</span><span class="hidden sm:inline">Launch Project &amp; Copy Invite Link →</span>
         </button>
       `;
     }
@@ -1735,6 +1743,14 @@ export function initWorkspace(): void {
                 ${statusLabel} ▾
               </button>
             </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1 sm:hidden">
+              ${
+                gcalUrl
+                  ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#5c5b57] hover:border-[#d6d3cb]">GCal ↗</a>`
+                  : ""
+              }
+              <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#5c5b57] hover:border-[#d6d3cb]">Export .ics</a>
+            </div>
           </div>
 
           <!-- Compact Live Fairness Strip -->
@@ -1853,6 +1869,68 @@ export function initWorkspace(): void {
             <section class="space-y-3 border-t border-[#e8e6e1] pt-5">
               <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM WORKLOAD</h2>
               <div class="space-y-3">${workloadBarsHtml}</div>
+            </section>
+
+            <!-- 2b. Team Free-Time Overlap Finder -->
+            <section class="space-y-3 border-t border-[#e8e6e1] pt-5">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM MEETING SLOTS</h2>
+                <button
+                  type="button"
+                  data-action="find-team-overlap"
+                  data-course-id="${escapeHtml(course.id)}"
+                  class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]"
+                >
+                  ${teamOverlapByCourse.has(course.id) ? "↻ Refresh" : "Find Free Slot"}
+                </button>
+              </div>
+              ${(() => {
+                const entry = teamOverlapByCourse.get(course.id);
+                if (!entry) {
+                  return `<p class="text-[13px] text-[#75736d]">Intersect everyone's weekly class timetables to find a mutual 1h meeting window.</p>`;
+                }
+                const { result, memberNames } = entry;
+                if (result.slots.length === 0) {
+                  return `<p class="text-[13px] text-[#9e2a2b]">No mutual 1h+ free slot found across ${result.memberCount} member(s).</p>`;
+                }
+                const topSlots = result.slots.slice(0, 3);
+                const metaNote =
+                  result.membersWithTimetable < result.memberCount
+                    ? `Based on ${result.membersWithTimetable}/${result.memberCount} imported timetables · Ask teammates to import theirs in Schedule.`
+                    : `All ${result.memberCount} teammate${result.memberCount === 1 ? "" : "s"} free (${memberNames.join(", ")}).`;
+                return `
+                  <p class="text-[12px] text-[#75736d]">${escapeHtml(metaNote)}</p>
+                  <div class="space-y-2">
+                    ${topSlots
+                      .map((slot) => {
+                        const hrs = Math.round((slot.durationMin / 60) * 10) / 10;
+                        const meetUrl = buildTeamMeetingGCalUrl({
+                          title: `${course.code}: ${assignment.title} Team Sync`,
+                          details: `Mutual free slot found via Synqronize (${memberNames.join(", ")})`,
+                          slot,
+                        });
+                        return `
+                          <div class="flex items-center justify-between gap-2 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[12px]">
+                            <div class="min-w-0">
+                              <span class="font-mono-code font-semibold text-[#141413]">${WEEKDAY_SHORT[slot.day]}</span>
+                              <span class="font-mono-code ml-1.5 text-[#5c5b57]">${escapeHtml(slot.start)}–${escapeHtml(slot.end)}</span>
+                              <span class="font-mono-code ml-1 text-[#75736d]">(${hrs}h)</span>
+                            </div>
+                            <a
+                              href="${escapeHtml(meetUrl)}"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="shrink-0 rounded border border-[#e8e6e1] bg-white px-2 py-0.5 text-[12px] font-medium text-[#141413] hover:border-[#d6d3cb]"
+                            >
+                              Book 1h ↗
+                            </a>
+                          </div>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                `;
+              })()}
             </section>
 
             <!-- 3. Quick Links -->
@@ -2486,7 +2564,12 @@ export function initWorkspace(): void {
               </span>
               ${legendHtml}
             </div>
-            ${statusBadgeHtml}
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-action="schedule-export-plan-ics" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141413] sm:hidden">
+                Export Plan (.ics)
+              </button>
+              ${statusBadgeHtml}
+            </div>
           </div>
         </div>
       `;
@@ -3862,6 +3945,40 @@ export function initWorkspace(): void {
         renderProjectWorkspace();
         void updateAssignment(selected.assignment.id, { status: nextStatus }).catch(() => {});
       }
+    } else if (action === "find-team-overlap" && target.dataset.courseId) {
+      const courseId = target.dataset.courseId;
+      const btn = target as HTMLButtonElement;
+      setButtonBusy(btn, true, "Checking…");
+      void fetchTeamAvailability(courseId)
+        .then((res) => {
+          const parsedMembers = res.members.map((m) => ({
+            userId: m.userId,
+            name: m.name,
+            hasTimetable: m.hasTimetable,
+            timetable: sanitizeTimetable(m.timetable),
+          }));
+          const result = findTeamFreeOverlaps({
+            members: parsedMembers,
+            minDurationMin: 60,
+          });
+          teamOverlapByCourse.set(courseId, {
+            result,
+            memberNames: parsedMembers.map((m) => m.name.split(" ")[0]),
+          });
+          if (activeView === "workspace") renderProjectWorkspace();
+          showToast(
+            result.slots.length > 0
+              ? `Found ${result.slots.length} mutual 1h+ free slot(s)`
+              : "No mutual 1h+ free slot found"
+          );
+        })
+        .catch((err) => {
+          showToast(
+            err instanceof Error ? err.message : "Could not check team availability",
+            "error"
+          );
+        })
+        .finally(() => setButtonBusy(btn, false));
     } else if (action === "rebalance-workspace-tasks") {
       const selected = findSelectedContext();
       const tasks = selected?.assignment.sprintTasks ?? [];
@@ -4225,6 +4342,7 @@ export function initWorkspace(): void {
         courses = [];
         serverByokKeys = [];
         reportAuditByAssignment.clear();
+        teamOverlapByCourse.clear();
         userTimetable = sanitizeTimetable({});
         byokConfig = loadByokConfig(null);
         window.localStorage.removeItem("synqronize:courses:cache:v1");

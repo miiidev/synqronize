@@ -688,3 +688,140 @@ export function buildScheduledPlanIcs(sessions: ScheduledSession[]): string {
   lines.push("END:VCALENDAR");
   return lines.join("\r\n");
 }
+
+export interface TeamOverlapSlot {
+  day: WeekdayIndex;
+  start: string;
+  end: string;
+  startMin: number;
+  endMin: number;
+  durationMin: number;
+}
+
+export interface TeamOverlapResult {
+  slots: TeamOverlapSlot[];
+  memberCount: number;
+  membersWithTimetable: number;
+}
+
+function intersectIntervals(a: Interval[], b: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const startMin = Math.max(a[i].startMin, b[j].startMin);
+    const endMin = Math.min(a[i].endMin, b[j].endMin);
+    if (endMin > startMin) {
+      out.push({ startMin, endMin });
+    }
+    if (a[i].endMin < b[j].endMin) i += 1;
+    else j += 1;
+  }
+  return out;
+}
+
+/**
+ * Intersects weekly free windows across all course members to find mutual
+ * meeting slots (default >= 60 minutes) when everyone is free from classes.
+ */
+export function findTeamFreeOverlaps(params: {
+  members: Array<{
+    userId: string;
+    name: string;
+    timetable: UserTimetable;
+    hasTimetable?: boolean;
+  }>;
+  minDurationMin?: number;
+}): TeamOverlapResult {
+  const minDurationMin = params.minDurationMin ?? 60;
+  const members = params.members;
+  if (members.length === 0) {
+    return { slots: [], memberCount: 0, membersWithTimetable: 0 };
+  }
+
+  const membersWithTimetable = members.filter(
+    (m) => m.hasTimetable ?? m.timetable.classes.length > 0
+  ).length;
+
+  const slots: TeamOverlapSlot[] = [];
+  for (let day = 0 as WeekdayIndex; day <= 6; day = (day + 1) as WeekdayIndex) {
+    let common: Interval[] | null = null;
+    for (const m of members) {
+      const winStart = timeToMinutes(m.timetable.studyWindow.start);
+      const winEnd = timeToMinutes(m.timetable.studyWindow.end);
+      const busy = m.timetable.classes
+        .filter((c) => c.day === day)
+        .map((c) => ({ startMin: timeToMinutes(c.start), endMin: timeToMinutes(c.end) }));
+      const free = subtractIntervals(
+        winEnd > winStart ? [{ startMin: winStart, endMin: winEnd }] : [],
+        busy
+      );
+      common = common === null ? free : intersectIntervals(common, free);
+      if (common.length === 0) break;
+    }
+
+    for (const seg of common ?? []) {
+      const s = snapUp15(seg.startMin);
+      const e = snapDown15(seg.endMin);
+      if (e - s >= minDurationMin) {
+        slots.push({
+          day,
+          start: minutesToTime(s),
+          end: minutesToTime(e),
+          startMin: s,
+          endMin: e,
+          durationMin: e - s,
+        });
+      }
+    }
+  }
+
+  // Prefer Mon–Fri daytime slots (09:00–20:00) with generous duration first
+  slots.sort((a, b) => {
+    const aWeekday = a.day <= 4 ? 0 : 1;
+    const bWeekday = b.day <= 4 ? 0 : 1;
+    if (aWeekday !== bWeekday) return aWeekday - bWeekday;
+    const aPrime = a.startMin >= 9 * 60 && a.startMin <= 19 * 60 ? 0 : 1;
+    const bPrime = b.startMin >= 9 * 60 && b.startMin <= 19 * 60 ? 0 : 1;
+    if (aPrime !== bPrime) return aPrime - bPrime;
+    if (a.day !== b.day) return a.day - b.day;
+    return a.startMin - b.startMin;
+  });
+
+  return {
+    slots,
+    memberCount: members.length,
+    membersWithTimetable,
+  };
+}
+
+/**
+ * Builds a Google Calendar deep link for a 1-hour team meeting on the next
+ * upcoming occurrence of `slot.day` at `slot.start`.
+ */
+export function buildTeamMeetingGCalUrl(params: {
+  title: string;
+  details: string;
+  slot: TeamOverlapSlot;
+  today?: string;
+}): string {
+  const todayStr = params.today ?? toLocalDateStr(new Date());
+  const todayIdx = getWeekdayIndex(todayStr);
+  let delta = params.slot.day - todayIdx;
+  if (delta <= 0) delta += 7;
+  const targetDate = addDaysStr(todayStr, delta);
+  const startMin = params.slot.startMin;
+  const endMin = Math.min(params.slot.endMin, startMin + 60);
+  const fmt = (mins: number) => {
+    const hh = String(Math.floor(mins / 60)).padStart(2, "0");
+    const mm = String(mins % 60).padStart(2, "0");
+    return `${targetDate.replace(/-/g, "")}T${hh}${mm}00`;
+  };
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: params.title,
+    details: params.details,
+    dates: `${fmt(startMin)}/${fmt(endMin)}`,
+  });
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}

@@ -674,7 +674,26 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     );
     expect(desktopOverflow).toBe(false);
 
+    // Jump into project workspace and test Team Free-Time Overlap Finder
+    await selectAssignmentInSidebar(page, code, `Planner Project ${code}`);
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/team-availability") && res.request().method() === "GET"
+      ),
+      page.locator("button[data-action='find-team-overlap']").click(),
+    ]);
+    await expect(page.locator("#center-workspace-body")).toContainText("Book 1h ↗", {
+      timeout: 10_000,
+    });
+
     await page.setViewportSize({ width: 390, height: 844 });
+    const mobileWorkspaceOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(mobileWorkspaceOverflow).toBe(false);
+
+    await page.locator("button[data-mobile-pane='schedule']").click();
     const mobileScheduleOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );

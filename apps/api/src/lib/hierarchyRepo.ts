@@ -162,6 +162,14 @@ export interface HierarchyRepository {
     userId: string,
     timetable: Record<string, unknown>
   ): Promise<Record<string, unknown>>;
+  listCourseMemberTimetables?(courseId: string): Promise<
+    Array<{
+      userId: string;
+      name: string;
+      avatarInitials: string;
+      timetable: Record<string, unknown>;
+    }> | null
+  >;
 }
 
 const ASSIGNMENT_INCLUDE = {
@@ -764,6 +772,41 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
         select: { timetable: true },
       });
       return (updated.timetable as Record<string, unknown>) ?? timetable;
+    },
+
+    async listCourseMemberTimetables(courseId) {
+      const course = await prisma.course.findUnique({
+        where: { id: courseId },
+        select: { id: true },
+      });
+      if (!course) return null;
+
+      const memberRows = await prisma.courseMember.findMany({
+        where: { courseId },
+        orderBy: { joinedAt: "asc" },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              avatarInitials: true,
+              timetable: true,
+            },
+          },
+        },
+      });
+
+      return memberRows.map((m) => ({
+        userId: m.user.id,
+        name: m.user.name,
+        avatarInitials: m.user.avatarInitials,
+        timetable:
+          m.user.timetable &&
+          typeof m.user.timetable === "object" &&
+          !Array.isArray(m.user.timetable)
+            ? (m.user.timetable as Record<string, unknown>)
+            : {},
+      }));
     },
   };
 }
