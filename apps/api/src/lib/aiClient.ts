@@ -63,7 +63,8 @@ export const PROVIDER_ENDPOINTS: Record<
 };
 
 export function extractJsonObject(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim();
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  const trimmed = withoutThink.trim();
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
   const candidate = fenced ? fenced[1].trim() : trimmed;
 
@@ -206,8 +207,14 @@ async function callGeminiJson(params: {
   const url = `${params.baseUrl}/models/${encodeURIComponent(params.modelId)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
   const supportsThinkingDisable = params.modelId.toLowerCase().includes("2.5-flash");
   const attempts = supportsThinkingDisable ? [true, false] : [false];
+  const deadline = Date.now() + params.timeoutMs;
 
   for (let i = 0; i < attempts.length; i++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new AiCallError("timeout", undefined, params.modelId);
+    }
+
     const disableThinking = attempts[i];
     const generationConfig: Record<string, unknown> = {
       responseMimeType: "application/json",
@@ -217,63 +224,68 @@ async function callGeminiJson(params: {
     };
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), params.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), remainingMs);
 
-    let res: Response;
     try {
-      res = await params.fetcher(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: params.systemPrompt }] },
-          contents: [{ role: "user", parts }],
-          generationConfig,
-        }),
-      });
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        throw new AiCallError("timeout", undefined, params.modelId);
+      let res: Response;
+      try {
+        res = await params.fetcher(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: params.systemPrompt }] },
+            contents: [{ role: "user", parts }],
+            generationConfig,
+          }),
+        });
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          throw new AiCallError("timeout", undefined, params.modelId);
+        }
+        throw new AiCallError("network", undefined, params.modelId);
       }
-      throw new AiCallError("network", undefined, params.modelId);
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        if (
+          disableThinking &&
+          res.status === 400 &&
+          /thinking/i.test(errBody) &&
+          i < attempts.length - 1
+        ) {
+          continue;
+        }
+        throw new AiCallError(kindForStatus(res.status), res.status, params.modelId);
+      }
+
+      let payload: {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      try {
+        payload = (await res.json()) as typeof payload;
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          throw new AiCallError("timeout", undefined, params.modelId);
+        }
+        throw new AiCallError("invalid_json", res.status, params.modelId);
+      }
+
+      const rawText = payload.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? "")
+        .join("")
+        .trim();
+      if (!rawText) {
+        throw new AiCallError("empty", res.status, params.modelId);
+      }
+
+      try {
+        return extractJsonObject(rawText);
+      } catch {
+        throw new AiCallError("invalid_json", res.status, params.modelId);
+      }
     } finally {
       clearTimeout(timer);
-    }
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      if (
-        disableThinking &&
-        res.status === 400 &&
-        /thinking/i.test(errBody) &&
-        i < attempts.length - 1
-      ) {
-        continue;
-      }
-      throw new AiCallError(kindForStatus(res.status), res.status, params.modelId);
-    }
-
-    let payload: {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    try {
-      payload = (await res.json()) as typeof payload;
-    } catch {
-      throw new AiCallError("invalid_json", res.status, params.modelId);
-    }
-
-    const rawText = payload.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? "")
-      .join("")
-      .trim();
-    if (!rawText) {
-      throw new AiCallError("empty", res.status, params.modelId);
-    }
-
-    try {
-      return extractJsonObject(rawText);
-    } catch {
-      throw new AiCallError("invalid_json", res.status, params.modelId);
     }
   }
 
@@ -325,60 +337,81 @@ async function callOpenAiCompatJson(params: {
   }
 
   const url = `${params.baseUrl}/chat/completions`;
+  const deadline = Date.now() + params.timeoutMs;
 
   for (const useJsonMode of [true, false]) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), params.timeoutMs);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new AiCallError("timeout", undefined, params.modelId);
+    }
 
-    let res: Response;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remainingMs);
+
     try {
-      res = await params.fetcher(url, {
-        method: "POST",
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: params.modelId,
-          temperature: 0.1,
-          max_tokens: params.maxTokens,
-          messages: [
-            { role: "system", content: params.systemPrompt },
-            { role: "user", content: userContent.length === 1 ? params.userText : userContent },
-          ],
-          ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
-        }),
-      });
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        throw new AiCallError("timeout", undefined, params.modelId);
+      let res: Response;
+      try {
+        res = await params.fetcher(url, {
+          method: "POST",
+          headers,
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: params.modelId,
+            temperature: 0.1,
+            max_tokens: params.maxTokens,
+            messages: [
+              { role: "system", content: params.systemPrompt },
+              { role: "user", content: userContent.length === 1 ? params.userText : userContent },
+            ],
+            ...(useJsonMode
+              ? {
+                  response_format: { type: "json_object" },
+                  ...(params.provider === "openrouter"
+                    ? { reasoning: { effort: "low" } }
+                    : {}),
+                }
+              : {}),
+          }),
+        });
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          throw new AiCallError("timeout", undefined, params.modelId);
+        }
+        throw new AiCallError("network", undefined, params.modelId);
       }
-      throw new AiCallError("network", undefined, params.modelId);
+
+      if (!res.ok) {
+        if (useJsonMode && (res.status === 400 || res.status === 422)) {
+          continue;
+        }
+        throw new AiCallError(kindForStatus(res.status), res.status, params.modelId);
+      }
+
+      let payload: {
+        choices?: Array<{ message?: { content?: string; reasoning?: string } }>;
+      };
+      try {
+        payload = (await res.json()) as typeof payload;
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          throw new AiCallError("timeout", undefined, params.modelId);
+        }
+        throw new AiCallError("invalid_json", res.status, params.modelId);
+      }
+
+      const msg = payload.choices?.[0]?.message;
+      const content = msg?.content || msg?.reasoning;
+      if (!content) {
+        throw new AiCallError("empty", res.status, params.modelId);
+      }
+
+      try {
+        return extractJsonObject(content);
+      } catch {
+        throw new AiCallError("invalid_json", res.status, params.modelId);
+      }
     } finally {
       clearTimeout(timer);
-    }
-
-    if (!res.ok) {
-      if (useJsonMode && (res.status === 400 || res.status === 422)) {
-        continue;
-      }
-      throw new AiCallError(kindForStatus(res.status), res.status, params.modelId);
-    }
-
-    let payload: { choices?: Array<{ message?: { content?: string } }> };
-    try {
-      payload = (await res.json()) as typeof payload;
-    } catch {
-      throw new AiCallError("invalid_json", res.status, params.modelId);
-    }
-
-    const content = payload.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new AiCallError("empty", res.status, params.modelId);
-    }
-
-    try {
-      return extractJsonObject(content);
-    } catch {
-      throw new AiCallError("invalid_json", res.status, params.modelId);
     }
   }
 

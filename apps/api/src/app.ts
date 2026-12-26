@@ -1387,6 +1387,43 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  async function sendWithKeepAliveJson(
+    req: express.Request,
+    res: express.Response,
+    work: () => Promise<unknown>
+  ): Promise<void> {
+    res.status(200);
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.flushHeaders();
+
+    let closed = false;
+    const onClose = () => {
+      closed = true;
+    };
+    req.on("close", onClose);
+
+    const keepAliveTimer = setInterval(() => {
+      if (!closed && !res.writableEnded) {
+        res.write(" ");
+      }
+    }, 8_000);
+
+    try {
+      const payload = await work();
+      if (!closed && !res.writableEnded) {
+        res.end(JSON.stringify(payload));
+      }
+    } catch (err) {
+      if (!closed && !res.writableEnded) {
+        const message = err instanceof Error ? err.message : "AI request failed";
+        res.end(JSON.stringify({ error: message }));
+      }
+    } finally {
+      clearInterval(keepAliveTimer);
+      req.off("close", onClose);
+    }
+  }
+
   app.post("/api/ai/parse-brief", async (req, res, next) => {
     try {
       const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -1418,21 +1455,23 @@ export function createApp(deps: AppDeps = {}): Express {
             })
           : null);
 
-      const result = await parseAndSplitBrief(
-        {
-          text: text || undefined,
-          fileBase64: fileBase64 || undefined,
-          mimeType:
-            typeof req.body?.mimeType === "string" ? req.body.mimeType : undefined,
-          fileName:
-            typeof req.body?.fileName === "string" ? req.body.fileName : undefined,
-          teamMembers,
-        },
-        generator
-      );
-      res.status(200).json({
-        ...result,
-        keySource: result.mode === "ai" ? resolved.keySource : "heuristic",
+      await sendWithKeepAliveJson(req, res, async () => {
+        const result = await parseAndSplitBrief(
+          {
+            text: text || undefined,
+            fileBase64: fileBase64 || undefined,
+            mimeType:
+              typeof req.body?.mimeType === "string" ? req.body.mimeType : undefined,
+            fileName:
+              typeof req.body?.fileName === "string" ? req.body.fileName : undefined,
+            teamMembers,
+          },
+          generator
+        );
+        return {
+          ...result,
+          keySource: result.mode === "ai" ? resolved.keySource : "heuristic",
+        };
       });
     } catch (err) {
       next(err);
@@ -1544,21 +1583,23 @@ export function createApp(deps: AppDeps = {}): Express {
             })
           : null);
 
-      const audit = await auditReportProgress(
-        {
-          assignmentTitle,
-          reportText: fetched.text,
-          rubricItems,
-          tasks,
-        },
-        generator
-      );
+      await sendWithKeepAliveJson(req, res, async () => {
+        const audit = await auditReportProgress(
+          {
+            assignmentTitle,
+            reportText: fetched.text,
+            rubricItems,
+            tasks,
+          },
+          generator
+        );
 
-      res.status(200).json({
-        ...audit,
-        sourceType: fetched.sourceType,
-        sourceUrl: fetched.sourceUrl ?? null,
-        keySource: audit.mode === "ai" ? resolved.keySource : "heuristic",
+        return {
+          ...audit,
+          sourceType: fetched.sourceType,
+          sourceUrl: fetched.sourceUrl ?? null,
+          keySource: audit.mode === "ai" ? resolved.keySource : "heuristic",
+        };
       });
     } catch (err) {
       next(err);

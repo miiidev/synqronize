@@ -93,6 +93,7 @@ export interface ReportAuditResult {
 }
 
 export interface AiGenerator {
+  providerLabel?: string;
   parseBrief(input: BriefInput): Promise<{
     title?: string | null;
     summary: string;
@@ -297,6 +298,7 @@ export function createVercelAiGenerator(options?: {
   const model = options?.model;
 
   return {
+    providerLabel: PROVIDER_ENDPOINTS[provider].label,
     async parseBrief(input) {
       const todayIso = new Date().toISOString().slice(0, 10);
       const briefSlice = (input.text ?? "").slice(0, 12_000);
@@ -317,8 +319,8 @@ export function createVercelAiGenerator(options?: {
           : "Read the attached assignment brief file and return structured JSON only.",
         fileBase64: input.fileBase64,
         mimeType: input.mimeType,
-        maxTokens: 2048,
-        timeoutMs: 22_000,
+        maxTokens: 4096,
+        timeoutMs: 50_000,
       });
 
       return {
@@ -381,8 +383,8 @@ export function createVercelAiGenerator(options?: {
           `Rubric Deliverables:\n${JSON.stringify(input.rubricItems.map((r) => ({ id: r.id, text: r.text })))}\n\n` +
           `Sprint Tasks:\n${JSON.stringify(input.tasks.map((t) => ({ id: t.id, title: t.title })))}\n\n` +
           `Draft Report Text:\n${reportSlice}`,
-        maxTokens: 2048,
-        timeoutMs: 22_000,
+        maxTokens: 4096,
+        timeoutMs: 50_000,
       });
       const normalizeStatus = (val: unknown): AuditItemStatus =>
         val === "DONE" || val === "PARTIAL" || val === "MISSING" ? val : "MISSING";
@@ -657,7 +659,7 @@ export async function auditReportProgress(
   } catch (err) {
     return {
       ...auditReportHeuristic(input),
-      warning: describeAiError(err),
+      warning: describeAiError(err, activeGenerator.providerLabel),
     };
   }
 }
@@ -688,10 +690,9 @@ export async function parseAndSplitBrief(
       memberLoads,
     };
   } catch (err) {
-    const providerHint = PROVIDER_ENDPOINTS.google.label;
     return {
       ...parseBriefHeuristic(input),
-      warning: describeAiError(err, providerHint),
+      warning: describeAiError(err, activeGenerator.providerLabel),
     };
   }
 }

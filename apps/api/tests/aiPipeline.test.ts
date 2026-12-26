@@ -10,7 +10,7 @@ import {
   summarizeCatchUpHeuristic,
   type AiGenerator,
 } from "../src/lib/aiPipeline.js";
-import { AiCallError, callProviderJson } from "../src/lib/aiClient.js";
+import { AiCallError, callProviderJson, extractJsonObject } from "../src/lib/aiClient.js";
 import {
   classifyAndRewritePublicUrl,
   extractDocxTextFromBuffer,
@@ -403,8 +403,43 @@ describe("Direct Provider JSON Client & Fallback Warnings", () => {
 
     expect(seenBodies).toHaveLength(2);
     expect(seenBodies[0].response_format).toEqual({ type: "json_object" });
+    expect(seenBodies[0].reasoning).toEqual({ effort: "low" });
     expect(seenBodies[1].response_format).toBeUndefined();
+    expect(seenBodies[1].reasoning).toBeUndefined();
     expect(res).toEqual({ summary: "Done" });
+  });
+
+  it("strips <think> reasoning tags before parsing JSON and enforces timeout during body read", async () => {
+    expect(
+      extractJsonObject('<think>Let me analyze this brief...</think>\n{"title":"Lab 2"}')
+    ).toEqual({ title: "Lab 2" });
+
+    const stalledBodyFetch: typeof fetch = async (_url, init) => {
+      return {
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }),
+      } as unknown as Response;
+    };
+
+    await expect(
+      callProviderJson({
+        provider: "openrouter",
+        apiKey: "sk-or-test",
+        model: "nvidia/nemotron-3.5-super-vl",
+        systemPrompt: "Return JSON.",
+        userText: "hello",
+        timeoutMs: 30,
+        fetchImpl: stalledBodyFetch,
+      })
+    ).rejects.toMatchObject({ kind: "timeout" });
   });
 
   it("returns human-readable warning when AI brief parsing fails and falls back to heuristic", async () => {
