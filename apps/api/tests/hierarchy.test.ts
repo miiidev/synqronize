@@ -375,4 +375,15 @@ describe("Courses -> Topics -> Assignments hierarchy API", () => {
     const missingAfterDelete = await request(app).get(`/api/assignments/${assignmentId}`);
     expect(missingAfterDelete.status).toBe(404);
   });
+
+  it("seeds a full sample Course -> Topic -> Assignment workspace in one request", async () => {
+    const app = createApp({ repo: createInMemoryRepo() });
+    const res = await request(app).post("/api/courses/seed");
+    expect(res.status).toBe(201);
+    expect(res.body.course.code).toBe("CSCI 3302");
+    expect(res.body.topic.title).toBe("Consensus & Fault Tolerance");
+    expect(res.body.primaryAssignment.title).toBe("Raft Consensus Lab");
+    expect(res.body.courses).toHaveLength(1);
+    expect(res.body.courses[0].topics[0].assignments).toHaveLength(2);
+  });
 });

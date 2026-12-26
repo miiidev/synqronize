@@ -39,8 +39,33 @@ export interface WorkspacePersistedState {
 }
 
 const STORAGE_KEY = "synqronize:workspace:v1";
+const COURSES_CACHE_KEY = "synqronize:courses:cache:v1";
 const VALID_TABS: readonly WorkspaceTab[] = ["rubric", "brief", "doc", "canvas", "resources"];
 const VALID_MOBILE_PANES: readonly MobilePane[] = ["hierarchy", "workspace", "schedule"];
+
+export function loadCachedCourses(storage: Storage | null | undefined): CourseNode[] | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(COURSES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CourseNode[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedCourses(
+  storage: Storage | null | undefined,
+  courses: CourseNode[]
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(COURSES_CACHE_KEY, JSON.stringify(courses));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function createDefaultWorkspaceState(): WorkspacePersistedState {
   return {

@@ -156,6 +156,37 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  app.post("/api/courses/seed", async (_req, res, next) => {
+    try {
+      const course = (await repo.createCourse({
+        code: "CSCI 3302",
+        title: "Distributed Systems",
+      })) as { id: string };
+      const topic = (await repo.createTopic(course.id, {
+        title: "Consensus & Fault Tolerance",
+        order: 1,
+      })) as { id: string };
+      const due = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+      const primaryAssignment = await repo.createAssignment(topic.id, {
+        title: "Raft Consensus Lab",
+        description: "Implement leader election, heartbeats, and log replication.",
+        weightPct: 25,
+        dueAt: due,
+        status: "IN_PROGRESS",
+      });
+      await repo.createAssignment(topic.id, {
+        title: "Byzantine Fault Essay",
+        description: "Compare PBFT and Tendermint finality guarantees.",
+        weightPct: 15,
+        status: "DONE",
+      });
+      const courses = await repo.listCourses();
+      res.status(201).json({ course, topic, primaryAssignment, courses });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.patch("/api/courses/:courseId", async (req, res, next) => {
     try {
       const update: UpdateCourseInput = {};

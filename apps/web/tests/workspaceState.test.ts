@@ -3,8 +3,10 @@ import {
   computeGridTemplate,
   createDefaultWorkspaceState,
   filterHierarchy,
+  loadCachedCourses,
   loadWorkspaceState,
   reconcileSelection,
+  saveCachedCourses,
   saveWorkspaceState,
   toggleIdInList,
   type CourseNode,
@@ -192,5 +194,16 @@ describe("workspaceState", () => {
     expect(added).toEqual(["c1", "c2"]);
     expect(list).toEqual(["c1"]);
     expect(toggleIdInList(added, "c1")).toEqual(["c2"]);
+  });
+
+  it("saves and loads cached courses for instant boot and recovers from corrupt cache", () => {
+    const storage = createMemoryStorage();
+    expect(loadCachedCourses(storage)).toBeNull();
+
+    saveCachedCourses(storage, sampleCourses);
+    expect(loadCachedCourses(storage)).toEqual(sampleCourses);
+
+    storage.setItem("synqronize:courses:cache:v1", "{bad-json");
+    expect(loadCachedCourses(storage)).toBeNull();
   });
 });

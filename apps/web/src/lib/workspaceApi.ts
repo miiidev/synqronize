@@ -67,6 +67,15 @@ export function createCourse(input: { code: string; title: string }): Promise<Co
   });
 }
 
+export function seedSampleWorkspaceApi(): Promise<{
+  course: CourseNode;
+  topic: TopicNode;
+  primaryAssignment: AssignmentNode;
+  courses: CourseNode[];
+}> {
+  return requestJson("/api/courses/seed", { method: "POST" });
+}
+
 export function updateCourse(
   courseId: string,
   input: { code?: string; title?: string }
