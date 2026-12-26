@@ -148,6 +148,34 @@ textarea:focus-visible {
   border-radius: 0.375rem;
 }
 
+@keyframes synq-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.synq-progress-track {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: #e8e6e1;
+}
+
+.synq-progress-bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  border-radius: 9999px;
+  background-color: #141413;
+  animation: synq-indeterminate 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #workspace-shell,
   button,
@@ -157,7 +185,8 @@ textarea:focus-visible {
   textarea {
     transition: none !important;
   }
-  .skeleton-bar {
+  .skeleton-bar,
+  .synq-progress-bar {
     animation: none !important;
   }
 }

@@ -433,6 +433,23 @@ export function initWorkspace(): void {
     if (isScanningReport) return;
     isScanningReport = true;
     const prevEntry = reportAuditByAssignment.get(assignment.id);
+    const loader = !options?.silent
+      ? startProgressiveLoader(
+          "report-audit-progress",
+          input.reportUrl
+            ? [
+                "Fetching public report document…",
+                "Auditing draft against rubric criteria…",
+                "Matching completed sprint tasks…",
+              ]
+            : [
+                "Reading uploaded report draft…",
+                "Auditing draft against rubric criteria…",
+                "Matching completed sprint tasks…",
+              ],
+          2600
+        )
+      : null;
 
     try {
       const audit = await checkReportProgress(
@@ -492,6 +509,7 @@ export function initWorkspace(): void {
         showToast(message, "error");
       }
     } finally {
+      loader?.stop();
       isScanningReport = false;
       if (activeView === "workspace" && state.selectedAssignmentId === assignment.id) {
         renderProjectWorkspace();
@@ -564,6 +582,72 @@ export function initWorkspace(): void {
     }
   }
 
+const ICON_SPINNER = `<svg class="h-3.5 w-3.5 shrink-0 animate-spin" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.2"/><path d="M17.5 10a7.5 7.5 0 0 0-7.5-7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+function startProgressiveLoader(
+  elId: string,
+  stages: string[],
+  stepIntervalMs = 2800
+): { setStage(idx: number): void; stop(): void } {
+  let stageIdx = 0;
+  const startedAt = Date.now();
+  let stopped = false;
+
+  const render = () => {
+    if (stopped) return;
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+    const label = stages[Math.min(stageIdx, stages.length - 1)] ?? "Working…";
+    const stepDots = stages
+      .map(
+        (_, i) =>
+          `<span class="h-1.5 w-1.5 rounded-full ${i <= stageIdx ? "bg-[#141413]" : "bg-[#d6d3cb]"}"></span>`
+      )
+      .join("");
+    el.className = "space-y-2 border-t border-[#e8e6e1] bg-[#f7f6f3] px-4 py-3";
+    el.innerHTML = `
+      <div class="flex items-center justify-between gap-2 text-[13px]">
+        <span class="flex min-w-0 items-center gap-2 font-medium text-[#141413]">
+          ${ICON_SPINNER}
+          <span class="truncate">${escapeHtml(label)}</span>
+        </span>
+        <span class="flex shrink-0 items-center gap-2">
+          <span class="flex items-center gap-1">${stepDots}</span>
+          <span class="font-mono-code tabular-nums text-[12px] text-[#52514d]">${elapsedSec}s</span>
+        </span>
+      </div>
+      <div class="synq-progress-track"><div class="synq-progress-bar"></div></div>
+    `;
+  };
+
+  render();
+  const tickTimer = window.setInterval(render, 250);
+  const stageTimer = window.setInterval(() => {
+    if (stageIdx < stages.length - 1) {
+      stageIdx += 1;
+      render();
+    }
+  }, stepIntervalMs);
+
+  return {
+    setStage(idx: number) {
+      stageIdx = Math.max(0, Math.min(idx, stages.length - 1));
+      render();
+    },
+    stop() {
+      stopped = true;
+      window.clearInterval(tickTimer);
+      window.clearInterval(stageTimer);
+      const el = document.getElementById(elId);
+      if (el) {
+        el.innerHTML = "";
+        el.className = "hidden";
+      }
+    },
+  };
+}
+
   function setButtonBusy(
     btn: HTMLButtonElement | null | undefined,
     busy: boolean,
@@ -575,11 +659,13 @@ export function initWorkspace(): void {
         btn.dataset.origHtml = btn.innerHTML;
       }
       btn.disabled = true;
-      btn.classList.add("opacity-70", "cursor-wait");
-      if (busyLabel) btn.textContent = busyLabel;
+      btn.classList.add("opacity-75", "cursor-wait");
+      if (busyLabel) {
+        btn.innerHTML = `<span class="inline-flex items-center justify-center gap-1.5">${ICON_SPINNER}<span>${escapeHtml(busyLabel)}</span></span>`;
+      }
     } else {
       btn.disabled = false;
-      btn.classList.remove("opacity-70", "cursor-wait");
+      btn.classList.remove("opacity-75", "cursor-wait");
       if (btn.dataset.origHtml !== undefined) {
         btn.innerHTML = btn.dataset.origHtml;
         delete btn.dataset.origHtml;
@@ -1116,6 +1202,7 @@ export function initWorkspace(): void {
               <span>Build Gameplan →</span>
             </button>
           </div>
+          <div id="home-brief-progress" class="hidden"></div>
         </form>
 
         <!-- Active Group Projects -->
@@ -1153,17 +1240,38 @@ export function initWorkspace(): void {
       }
 
       const submitBtn = homeForm.querySelector<HTMLButtonElement>("button[type='submit']");
-      setButtonBusy(submitBtn, true, file ? "Reading file…" : "Analyzing brief…");
+      setButtonBusy(submitBtn, true, file ? "Reading file…" : "Analyzing…");
+      const loader = startProgressiveLoader(
+        "home-brief-progress",
+        file
+          ? [
+              "Reading & extracting document…",
+              "Analyzing rubric deliverables & deadlines…",
+              "Balancing sprint tasks fairly across team…",
+            ]
+          : [
+              "Analyzing brief & rubric deliverables…",
+              "Estimating hours & priority levels…",
+              "Balancing sprint tasks fairly across team…",
+            ],
+        2800
+      );
 
       try {
         let selectedCourseId = String(fd.get("courseId") ?? "");
-        if (!selectedCourseId || selectedCourseId === "__new__") {
-          const createdCourse = await createCourse({
-            code: "PROJ 101",
-            title: "Group Projects",
-          });
+        const needsNewCourse = !selectedCourseId || selectedCourseId === "__new__";
+
+        const [createdCourse, extracted] = await Promise.all([
+          needsNewCourse
+            ? createCourse({ code: "PROJ 101", title: "Group Projects" })
+            : Promise.resolve(null),
+          file ? extractBriefFileClient(file) : Promise.resolve(null),
+        ]);
+
+        if (createdCourse) {
           selectedCourseId = createdCourse.id;
-          await refreshCourses();
+          courses = [...courses, createdCourse];
+          saveCachedCourses(window.localStorage, courses);
         }
 
         const targetCourse = courses.find((c) => c.id === selectedCourseId) ?? courses[0];
@@ -1174,17 +1282,13 @@ export function initWorkspace(): void {
               ? [currentUser.name]
               : ["You"];
 
-        let extractedText = "";
-        let fileBase64: string | undefined;
-        let mimeType: string | undefined;
-        let fileName = "Pasted Brief";
+        const extractedText = extracted?.extractedText ?? "";
+        const fileBase64 = extracted?.fileBase64;
+        const mimeType = extracted?.mimeType;
+        const fileName = extracted?.fileName ?? "Pasted Brief";
         if (file) {
-          const extracted = await extractBriefFileClient(file);
-          extractedText = extracted.extractedText ?? "";
-          fileBase64 = extracted.fileBase64;
-          mimeType = extracted.mimeType;
-          fileName = extracted.fileName;
-          setButtonBusy(submitBtn, true, "Analyzing brief…");
+          setButtonBusy(submitBtn, true, "Analyzing…");
+          loader.setStage(1);
         }
 
         const combinedText = [briefText, extractedText].filter(Boolean).join("\n\n").trim();
@@ -1234,6 +1338,7 @@ export function initWorkspace(): void {
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to analyze brief", "error");
       } finally {
+        loader.stop();
         setButtonBusy(submitBtn, false);
       }
     });
@@ -1878,6 +1983,8 @@ export function initWorkspace(): void {
                   <span>${linkedReportUrl ? "Scan Now" : "Link & Scan"}</span>
                 </button>
               </form>
+
+              <div id="report-audit-progress" class="hidden"></div>
 
               ${reportAuditResultHtml}
             </section>
@@ -2696,6 +2803,7 @@ export function initWorkspace(): void {
                     Extract Classes →
                   </button>
                 </div>
+                <div id="timetable-extract-progress" class="hidden"></div>
               </form>
 
               <div>
@@ -2872,6 +2980,21 @@ export function initWorkspace(): void {
           return;
         }
         setButtonBusy(submitBtn, true, file ? "Extracting…" : "Parsing…");
+        const loader = startProgressiveLoader(
+          "timetable-extract-progress",
+          file
+            ? [
+                "Reading & optimizing timetable file…",
+                "Detecting days, class times & venues…",
+                "Mapping free study windows around classes…",
+              ]
+            : [
+                "Parsing timetable text…",
+                "Detecting days, class times & venues…",
+                "Mapping free study windows around classes…",
+              ],
+          2600
+        );
         try {
           if (file && (file.name.toLowerCase().endsWith(".ics") || file.type === "text/calendar")) {
             const raw = await file.text();
@@ -2907,6 +3030,7 @@ export function initWorkspace(): void {
         } catch (err) {
           showToast(err instanceof Error ? err.message : "Failed to extract timetable", "error");
         } finally {
+          loader.stop();
           setButtonBusy(submitBtn, false);
         }
       };
@@ -4671,18 +4795,35 @@ export function initWorkspace(): void {
       }
     }
 
-    try {
-      const cfg = await fetchAuthConfig();
-      neonAuthBaseUrl = cfg.neonAuthBaseUrl;
-    } catch {
-      // fallback handled on click
-    }
-
     const verifier = params.get("neon_auth_session_verifier");
     const isNeonCallback = params.get("auth") === "neon" || Boolean(verifier);
 
     if (params.has("auth") || params.has("neon_auth_session_verifier") || params.has("invite")) {
       window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    // Fast path: when not returning from OAuth, fetch auth config & current user in parallel
+    if (!isNeonCallback) {
+      const [cfgRes, meRes] = await Promise.allSettled([
+        fetchAuthConfig(),
+        fetchCurrentUser(),
+      ]);
+      if (cfgRes.status === "fulfilled") {
+        neonAuthBaseUrl = cfgRes.value.neonAuthBaseUrl;
+      }
+      if (meRes.status === "fulfilled" && meRes.value.user) {
+        await enterWorkspace(meRes.value.user);
+        return;
+      }
+      showAuthWall();
+      return;
+    }
+
+    try {
+      const cfg = await fetchAuthConfig();
+      neonAuthBaseUrl = cfg.neonAuthBaseUrl;
+    } catch {
+      // fallback handled on click
     }
 
     if (isNeonCallback && neonAuthBaseUrl) {
