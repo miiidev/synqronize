@@ -410,7 +410,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       page.locator("button[data-action='save-sprint-tasks']").click(),
     ]);
     await expect(page.locator("#center-workspace-body")).toContainText(
-      "0 / 3 tasks complete",
+      "0 / 4 tasks complete",
       { timeout: 10_000 }
     );
     await Promise.all([
@@ -421,13 +421,13 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       page.locator("input[data-action='toggle-sprint-task']").first().click(),
     ]);
     await expect(page.locator("#center-workspace-body")).toContainText(
-      "1 / 3 tasks complete"
+      "1 / 4 tasks complete"
     );
 
     await page.reload();
     await selectAssignmentInSidebar(page, code, `Assignment ${code}`);
     await expect(page.locator("#center-workspace-body")).toContainText(
-      "1 / 3 tasks complete",
+      "1 / 4 tasks complete",
       { timeout: 10_000 }
     );
 
