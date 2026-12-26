@@ -92,6 +92,29 @@ export interface ReportAuditResult {
   warning?: string;
 }
 
+export interface TimetableExtractInput {
+  text?: string;
+  fileBase64?: string;
+  mimeType?: string;
+  fileName?: string;
+}
+
+export interface ExtractedTimetableClass {
+  id: string;
+  day: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  start: string;
+  end: string;
+  name: string;
+  venue?: string;
+}
+
+export interface TimetableExtractResult {
+  mode: "ai" | "heuristic";
+  classes: ExtractedTimetableClass[];
+  warnings: string[];
+  warning?: string;
+}
+
 export interface AiGenerator {
   providerLabel?: string;
   parseBrief(input: BriefInput): Promise<{
@@ -111,6 +134,10 @@ export interface AiGenerator {
   auditReport?(input: ReportAuditInput): Promise<
     Omit<ReportAuditResult, "mode" | "wordCount" | "checkedAt">
   >;
+  parseTimetable?(input: TimetableExtractInput): Promise<{
+    classes: ExtractedTimetableClass[];
+    warnings: string[];
+  }>;
 }
 
 export function splitWorkloadFairly(
@@ -482,6 +509,45 @@ export function createVercelAiGenerator(options?: {
         taskResults,
       };
     },
+
+    async parseTimetable(input) {
+      const systemPrompt =
+        `You extract university weekly class timetables into strict JSON.\n` +
+        `Return ONLY a valid JSON object matching:\n` +
+        `{\n` +
+        `  "classes": [\n` +
+        `    { "name": "BIIT 1301 Database Lecture", "day": 0, "start": "09:00", "end": "11:00", "venue": "ICT Lab 2" }\n` +
+        `  ],\n` +
+        `  "warnings": []\n` +
+        `}\n` +
+        `Rules:\n` +
+        `- "day" uses Monday=0, Tuesday=1, Wednesday=2, Thursday=3, Friday=4, Saturday=5, Sunday=6 (Malay: Isnin=0, Selasa=1, Rabu=2, Khamis=3, Jumaat=4, Sabtu=5, Ahad=6).\n` +
+        `- "start" and "end" MUST be 24-hour "HH:MM" strings (e.g. "09:00", "14:00").\n` +
+        `- Include every class/lab/tutorial visible in the screenshot, PDF, or text. Never invent classes not present in the input.\n` +
+        `- Keep venue short (optional).`;
+
+      const userText = input.text?.trim()
+        ? `Extract all weekly classes from this timetable (${input.fileName ?? "input"}):\n\n${input.text.trim().slice(0, 15_000)}`
+        : `Extract all weekly classes from the attached university timetable screenshot/file (${input.fileName ?? "timetable"}).`;
+
+      const parsed = await callProviderJson({
+        provider,
+        apiKey,
+        model,
+        systemPrompt,
+        userText,
+        fileBase64: input.fileBase64,
+        mimeType: input.mimeType,
+        timeoutMs: 45_000,
+      });
+
+      const rawClasses = Array.isArray(parsed.classes) ? parsed.classes : [];
+      const classes = sanitizeExtractedClasses(rawClasses);
+      const warnings = Array.isArray(parsed.warnings)
+        ? parsed.warnings.filter((w): w is string => typeof w === "string").slice(0, 5)
+        : [];
+      return { classes, warnings };
+    },
   };
 }
 
@@ -730,5 +796,227 @@ export async function generateCatchUpSummary(
     };
   } catch {
     return summarizeCatchUpHeuristic(input);
+  }
+}
+
+const TIMETABLE_DAY_PATTERNS: Array<{ re: RegExp; day: 0 | 1 | 2 | 3 | 4 | 5 | 6 }> = [
+  { re: /\b(monday|mon|isnin|isn)\b/i, day: 0 },
+  { re: /\b(tuesday|tue|tues|selasa|sel)\b/i, day: 1 },
+  { re: /\b(wednesday|wed|rabu|rab)\b/i, day: 2 },
+  { re: /\b(thursday|thu|thur|thurs|khamis|kha)\b/i, day: 3 },
+  { re: /\b(friday|fri|jumaat|jum)\b/i, day: 4 },
+  { re: /\b(saturday|sat|sabtu|sab)\b/i, day: 5 },
+  { re: /\b(sunday|sun|ahad|ahd)\b/i, day: 6 },
+];
+
+function parseClockMinutes(rawHour: string, rawMin?: string, meridiem?: string): number | null {
+  let h = Number(rawHour);
+  const m = rawMin !== undefined ? Number(rawMin) : 0;
+  if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m > 59) return null;
+  if (meridiem) {
+    const mer = meridiem.toLowerCase();
+    if (h < 1 || h > 12) return null;
+    if (mer.startsWith("p") && h !== 12) h += 12;
+    if (mer.startsWith("a") && h === 12) h = 0;
+  } else if (h < 0 || h > 23) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+function fmtMinutesHHMM(totalMin: number): string {
+  const snapped = Math.max(0, Math.min(24 * 60, Math.round(totalMin / 15) * 15));
+  const hh = Math.floor(snapped / 60);
+  const mm = snapped % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+function parseHHMMToMin(val: string): number | null {
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(val.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function sanitizeExtractedClasses(raw: unknown[]): ExtractedTimetableClass[] {
+  const dedup = new Map<string, ExtractedTimetableClass>();
+  let seq = 1;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const day = Number(rec.day);
+    const name = typeof rec.name === "string" ? rec.name.trim().slice(0, 100) : "";
+    const sMin = typeof rec.start === "string" ? parseHHMMToMin(rec.start) : null;
+    const eMin = typeof rec.end === "string" ? parseHHMMToMin(rec.end) : null;
+    if (!Number.isInteger(day) || day < 0 || day > 6 || !name || sMin === null || eMin === null) {
+      continue;
+    }
+    const start = fmtMinutesHHMM(sMin);
+    const end = fmtMinutesHHMM(eMin);
+    if (end <= start) continue;
+    const venue =
+      typeof rec.venue === "string" && rec.venue.trim()
+        ? rec.venue.trim().slice(0, 60)
+        : undefined;
+    const key = `${day}|${start}|${end}|${name.toLowerCase()}`;
+    if (!dedup.has(key)) {
+      dedup.set(key, {
+        id: `ext-cls-${Date.now().toString(36)}-${seq++}`,
+        day: day as 0 | 1 | 2 | 3 | 4 | 5 | 6,
+        start,
+        end,
+        name,
+        venue,
+      });
+    }
+  }
+  return [...dedup.values()].sort((a, b) =>
+    a.day === b.day ? a.start.localeCompare(b.start) : a.day - b.day
+  );
+}
+
+export function parseTimetableHeuristic(input: TimetableExtractInput): TimetableExtractResult {
+  const text = (input.text ?? "").trim();
+  const warnings: string[] = [];
+
+  if (!text) {
+    return {
+      mode: "heuristic",
+      classes: [],
+      warnings: [],
+      warning: input.fileBase64
+        ? "Screenshot/image extraction requires an active AI key in Settings (or paste your timetable text / upload an .ics file)."
+        : "Paste timetable text or upload a screenshot, PDF, DOCX, or .ics file.",
+    };
+  }
+
+  const lines = text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const rawOut: Array<{
+    day: number;
+    start: string;
+    end: string;
+    name: string;
+    venue?: string;
+  }> = [];
+
+  const stdRe =
+    /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|to|hingga)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\b/i;
+  const milRe = /\b([01]\d|2[0-3])([0-5]\d)\s*(?:-|–|—|to)\s*([01]\d|2[0-3])([0-5]\d)\b/i;
+
+  for (const line of lines) {
+    let day: number | null = null;
+    for (const p of TIMETABLE_DAY_PATTERNS) {
+      if (p.re.test(line)) {
+        day = p.day;
+        break;
+      }
+    }
+    if (day === null) continue;
+
+    let sMin: number | null = null;
+    let eMin: number | null = null;
+    let matchedTime = "";
+
+    const m1 = stdRe.exec(line);
+    if (m1 && (m1[2] !== undefined || m1[5] !== undefined || m1[3] || m1[6])) {
+      matchedTime = m1[0];
+      sMin = parseClockMinutes(m1[1], m1[2], m1[3]);
+      eMin = parseClockMinutes(m1[4], m1[5], m1[6]);
+      if (
+        sMin !== null &&
+        eMin !== null &&
+        !m1[3] &&
+        m1[6] &&
+        m1[6].toLowerCase().startsWith("p") &&
+        sMin < 12 * 60 &&
+        sMin + 12 * 60 < eMin
+      ) {
+        sMin += 12 * 60;
+      }
+    } else {
+      const m2 = milRe.exec(line);
+      if (m2) {
+        matchedTime = m2[0];
+        sMin = Number(m2[1]) * 60 + Number(m2[2]);
+        eMin = Number(m2[3]) * 60 + Number(m2[4]);
+      }
+    }
+
+    if (sMin === null || eMin === null || eMin <= sMin) continue;
+
+    let rem = line.replace(matchedTime, " ");
+    for (const p of TIMETABLE_DAY_PATTERNS) {
+      rem = rem.replace(p.re, " ");
+    }
+    rem = rem
+      .replace(/[|\t]+/g, " · ")
+      .replace(/\s*·\s*·\s*/g, " · ")
+      .replace(/^[\s·,-]+|[\s·,-]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!rem) continue;
+
+    const parts = rem
+      .split(/\s*(?:·|@)\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    let name = rem;
+    let venue: string | undefined;
+    if (parts.length >= 2) {
+      const last = parts[parts.length - 1];
+      if (last.length <= 35 && !/^[A-Z]{2,5}\s?\d{3,4}$/i.test(last)) {
+        venue = last;
+        name = parts.slice(0, -1).join(" ");
+      } else {
+        name = parts.join(" ");
+      }
+    }
+
+    rawOut.push({
+      day,
+      start: fmtMinutesHHMM(sMin),
+      end: fmtMinutesHHMM(eMin),
+      name,
+      venue,
+    });
+  }
+
+  return {
+    mode: "heuristic",
+    classes: sanitizeExtractedClasses(rawOut),
+    warnings,
+  };
+}
+
+export async function parseTimetable(
+  input: TimetableExtractInput,
+  generator?: AiGenerator | null
+): Promise<TimetableExtractResult> {
+  const activeGenerator = generator ?? createVercelAiGenerator();
+  if (!activeGenerator?.parseTimetable) {
+    return parseTimetableHeuristic(input);
+  }
+
+  try {
+    const aiRes = await activeGenerator.parseTimetable(input);
+    return {
+      mode: "ai",
+      classes: sanitizeExtractedClasses(aiRes.classes),
+      warnings: aiRes.warnings,
+    };
+  } catch (err) {
+    const fallback = parseTimetableHeuristic(input);
+    return {
+      ...fallback,
+      warning: describeAiError(err, activeGenerator.providerLabel),
+    };
   }
 }

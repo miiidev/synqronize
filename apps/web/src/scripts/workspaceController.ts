@@ -68,6 +68,7 @@ import {
   getIcsExportUrl,
   listByokKeys,
   parseAssignmentBrief,
+  parseTimetableApi,
   rebalanceWorkload,
   removeCourseMember,
   type ReportAuditResponseDto,
@@ -2107,8 +2108,8 @@ export function initWorkspace(): void {
       } else if (activeScheduleTab === "timetable") {
         centerHeaderExtraEl.innerHTML = `
           <label class="cursor-pointer rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
-            <span>Import .ics</span>
-            <input id="timetable-ics-file" type="file" accept=".ics,text/calendar" class="hidden" />
+            <span>Upload Screenshot / PDF / .ics</span>
+            <input id="timetable-ics-file" type="file" accept="image/*,.pdf,.docx,.ics,.txt,text/calendar" class="hidden" />
           </label>
           <button type="button" data-action="schedule-load-sample-timetable" class="hidden rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] sm:inline-flex">
             Load Sample Timetable
@@ -2532,12 +2533,39 @@ export function initWorkspace(): void {
 
           <div class="border-b border-[#e8e6e1] pb-4">
             <h1 class="font-display text-[28px] leading-tight text-[#141413] sm:text-[30px]">My Weekly Timetable</h1>
-            <p class="mt-1 text-[14px] text-[#5c5b57]">Add your recurring lectures or import a university .ics file. Synqronize schedules your tasks strictly around these blocks.</p>
+            <p class="mt-1 text-[14px] text-[#5c5b57]">Drop a timetable screenshot, PDF, DOCX, .ics file, or paste from your uni portal. Synqronize extracts your classes and schedules tasks around them.</p>
           </div>
 
           <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <!-- Left 68%: Fixed Weekly Classes + Add Class Form -->
+            <!-- Left 68%: Universal Extractor + Fixed Weekly Classes + Manual Add -->
             <div class="min-w-0 space-y-6">
+              <!-- Universal Timetable Extractor (Screenshot / PDF / DOCX / .ics / Portal Paste) -->
+              <form id="timetable-extract-form" class="overflow-hidden rounded-lg border border-[#e8e6e1] bg-white">
+                <div class="p-4">
+                  <label class="brief-dropzone block cursor-pointer rounded-md p-4 text-center">
+                    <span class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">SCREENSHOT · PDF · DOCX · .ICS · PORTAL PASTE</span>
+                    <span class="mt-1 block text-[14px] font-semibold text-[#141413]">Drop your timetable screenshot or file here, or click to browse</span>
+                    <span class="mt-0.5 block text-[12px] text-[#5c5b57]">Supports English &amp; BM timetables (Isnin–Ahad) · You can also paste an image with Ctrl+V</span>
+                    <input id="timetable-extract-file" type="file" accept="image/*,.pdf,.docx,.ics,.txt,text/calendar" class="mx-auto mt-2.5 block w-full max-w-xs text-[12px] text-[#5c5b57] file:mr-2.5 file:rounded-md file:border file:border-[#e8e6e1] file:bg-white file:px-2.5 file:py-1 file:text-[12px] file:font-medium file:text-[#141413]" />
+                  </label>
+                </div>
+                <div class="border-t border-[#e8e6e1]">
+                  <textarea
+                    id="timetable-extract-text"
+                    name="timetableText"
+                    rows="2"
+                    placeholder="Or paste your university portal timetable text here (e.g. BIIT 1301 | Monday | 09:00 - 11:00 | Lab 2)…"
+                    class="block w-full resize-none bg-white px-4 py-3 text-[13px] text-[#141413] placeholder-[#75736d] focus:outline-none"
+                  ></textarea>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[#e8e6e1] bg-[#fbfbfa] px-4 py-2.5">
+                  <span class="font-mono-code text-[12px] text-[#75736d]">AI vision for screenshots · instant local parser for .ics &amp; text</span>
+                  <button type="submit" class="rounded-md bg-[#141413] px-4 py-1.5 text-[13px] font-medium text-white hover:bg-[#2f2e2b]">
+                    Extract Classes →
+                  </button>
+                </div>
+              </form>
+
               <div>
                 <div class="flex items-center justify-between border-b border-[#e8e6e1] pb-2.5 font-mono-code text-[12px]">
                   <span class="font-semibold tracking-wider text-[#75736d]">FIXED WEEKLY CLASSES · ${sortedClasses.length}</span>
@@ -2663,24 +2691,127 @@ export function initWorkspace(): void {
       document.getElementById("timetable-win-start")?.addEventListener("change", wireWindowChange);
       document.getElementById("timetable-win-end")?.addEventListener("change", wireWindowChange);
 
+      const mergeExtractedClasses = (
+        extracted: Array<{
+          id: string;
+          day: WeekdayIndex;
+          start: string;
+          end: string;
+          name: string;
+          venue?: string;
+        }>,
+        modeLabel: string,
+        warning?: string
+      ) => {
+        if (extracted.length === 0) {
+          showToast(
+            warning || "No weekly classes detected. Try a clearer screenshot or paste the text.",
+            "error"
+          );
+          return;
+        }
+        const existingKeys = new Set(
+          userTimetable.classes.map(
+            (c) => `${c.day}|${c.start}|${c.end}|${c.name.toLowerCase()}`
+          )
+        );
+        const fresh = extracted.filter(
+          (c) => !existingKeys.has(`${c.day}|${c.start}|${c.end}|${c.name.toLowerCase()}`)
+        );
+        const addedCount = fresh.length;
+        void persistUserTimetable(
+          { ...userTimetable, classes: [...userTimetable.classes, ...fresh] },
+          addedCount > 0
+            ? `Extracted ${addedCount} class slot(s) (${modeLabel})`
+            : `All ${extracted.length} extracted class(es) are already in your timetable`
+        );
+        if (warning) {
+          showToast(warning, "error");
+        }
+      };
+
+      const runTimetableFileOrTextExtract = async (
+        file?: File | null,
+        pastedText?: string,
+        submitBtn?: HTMLButtonElement | null
+      ) => {
+        if (!file && !pastedText?.trim()) {
+          showToast("Drop a timetable screenshot/file or paste timetable text first.", "error");
+          return;
+        }
+        setButtonBusy(submitBtn, true, file ? "Extracting…" : "Parsing…");
+        try {
+          if (file && (file.name.toLowerCase().endsWith(".ics") || file.type === "text/calendar")) {
+            const raw = await file.text();
+            const parsed = parseTimetableIcs(raw);
+            mergeExtractedClasses(parsed, ".ics");
+            return;
+          }
+
+          let text = pastedText?.trim() || "";
+          let fileBase64: string | undefined;
+          let mimeType: string | undefined;
+          let fileName = file?.name;
+
+          if (file) {
+            const pre = await extractBriefFileClient(file);
+            if (pre.extractedText) {
+              text = [text, pre.extractedText].filter(Boolean).join("\n\n");
+            }
+            fileBase64 = pre.fileBase64;
+            mimeType = pre.mimeType;
+            fileName = pre.fileName;
+          }
+
+          const res = await parseTimetableApi(
+            { text: text || undefined, fileBase64, mimeType, fileName },
+            buildByokRequestHeaders(byokConfig)
+          );
+          mergeExtractedClasses(
+            res.classes,
+            res.mode === "ai" ? "AI" : "Smart Parser",
+            res.warning
+          );
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Failed to extract timetable", "error");
+        } finally {
+          setButtonBusy(submitBtn, false);
+        }
+      };
+
+      const extractForm = document.getElementById("timetable-extract-form") as HTMLFormElement | null;
+      extractForm?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fileEl = document.getElementById("timetable-extract-file") as HTMLInputElement | null;
+        const textEl = document.getElementById("timetable-extract-text") as HTMLTextAreaElement | null;
+        const submitBtn = extractForm.querySelector<HTMLButtonElement>("button[type='submit']");
+        await runTimetableFileOrTextExtract(fileEl?.files?.[0], textEl?.value, submitBtn);
+      });
+
+      // Allow Ctrl+V / Cmd+V screenshot paste directly into the extractor form
+      extractForm?.addEventListener("paste", async (e: ClipboardEvent) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith("image/")) {
+            const imgFile = item.getAsFile();
+            if (imgFile) {
+              e.preventDefault();
+              showToast("Extracting timetable from pasted screenshot…");
+              const submitBtn = extractForm.querySelector<HTMLButtonElement>("button[type='submit']");
+              await runTimetableFileOrTextExtract(imgFile, undefined, submitBtn);
+              return;
+            }
+          }
+        }
+      });
+
       const icsInput = document.getElementById("timetable-ics-file") as HTMLInputElement | null;
       icsInput?.addEventListener("change", async () => {
         const file = icsInput.files?.[0];
         if (!file) return;
-        try {
-          const text = await file.text();
-          const parsed = parseTimetableIcs(text);
-          if (parsed.length === 0) {
-            showToast("No timed weekly classes found in that .ics file.", "error");
-            return;
-          }
-          void persistUserTimetable(
-            { ...userTimetable, classes: [...userTimetable.classes, ...parsed] },
-            `Imported ${parsed.length} weekly class slot(s)`
-          );
-        } catch {
-          showToast("Could not read .ics file.", "error");
-        }
+        showToast(`Extracting ${file.name}…`);
+        await runTimetableFileOrTextExtract(file);
       });
 
       return;

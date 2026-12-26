@@ -8,6 +8,7 @@ import {
   auditReportProgress,
   createVercelAiGenerator,
   parseAndSplitBrief,
+  parseTimetable,
   splitWorkloadFairly,
   type AiGenerator,
   type RawSprintTask,
@@ -1601,6 +1602,57 @@ export function createApp(deps: AppDeps = {}): Express {
           sourceType: fetched.sourceType,
           sourceUrl: fetched.sourceUrl ?? null,
           keySource: audit.mode === "ai" ? resolved.keySource : "heuristic",
+        };
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/ai/parse-timetable", async (req, res, next) => {
+    try {
+      const text = typeof req.body?.text === "string" ? req.body.text.trim() : undefined;
+      const fileBase64 =
+        typeof req.body?.fileBase64 === "string" && req.body.fileBase64.trim()
+          ? req.body.fileBase64.trim()
+          : undefined;
+      const mimeType =
+        typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : undefined;
+      const fileName =
+        typeof req.body?.fileName === "string" ? req.body.fileName.trim() : undefined;
+
+      if (!text && !fileBase64) {
+        res.status(400).json({
+          error: "Provide timetable text or an uploaded screenshot/PDF/DOCX file.",
+        });
+        return;
+      }
+
+      const userId = requireAuth
+        ? resolveAuthUser(req).id
+        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const resolved = await resolveByokCredentials(req.headers, userId, byokStore);
+      const generator =
+        deps.aiGenerator ??
+        (resolved.apiKey
+          ? aiGeneratorFactory({
+              provider: resolved.provider,
+              apiKey: resolved.apiKey,
+              model: resolved.model,
+            })
+          : null);
+
+      await sendWithKeepAliveJson(req, res, async () => {
+        const result = await parseTimetable(
+          { text, fileBase64, mimeType, fileName },
+          generator
+        );
+        return {
+          ...result,
+          keySource: result.mode === "ai" ? resolved.keySource : "heuristic",
         };
       });
     } catch (err) {

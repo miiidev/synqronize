@@ -382,6 +382,36 @@ export function checkReportProgress(
   });
 }
 
+export interface ParsedTimetableResponseDto {
+  mode: "ai" | "heuristic";
+  classes: Array<{
+    id: string;
+    day: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    start: string;
+    end: string;
+    name: string;
+    venue?: string;
+  }>;
+  warnings: string[];
+  warning?: string;
+}
+
+export function parseTimetableApi(
+  input: {
+    text?: string;
+    fileBase64?: string;
+    mimeType?: string;
+    fileName?: string;
+  },
+  headers?: Record<string, string>
+): Promise<ParsedTimetableResponseDto> {
+  return requestJson<ParsedTimetableResponseDto>("/api/ai/parse-timetable", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(input),
+  });
+}
+
 export function fetchUserTimetable(): Promise<{ timetable: Record<string, unknown> }> {
   return requestJson<{ timetable: Record<string, unknown> }>("/api/schedule/timetable");
 }

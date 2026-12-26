@@ -6,6 +6,7 @@ import {
   auditReportHeuristic,
   parseAndSplitBrief,
   parseBriefHeuristic,
+  parseTimetableHeuristic,
   splitWorkloadFairly,
   summarizeCatchUpHeuristic,
   type AiGenerator,
@@ -504,5 +505,47 @@ describe("Direct Provider JSON Client & Fallback Warnings", () => {
     expect(result.mode).toBe("heuristic");
     expect(result.warning).toContain("too long to respond");
     expect(result.tasks).toHaveLength(2);
+  });
+
+  it("extracts weekly timetable classes from EN/BM portal text and supports multimodal /api/ai/parse-timetable", async () => {
+    const heuristic = parseTimetableHeuristic({
+      text: `BIIT 1301 Database Lecture | Monday | 09:00 - 11:00 | ICT Lab 2
+CSCI 3302 Distributed Sys | Selasa | 10.00am - 12.00pm | LT 4
+INFO 4105 HCI Studio | Jumaat | 1400 - 1600 | Studio B`,
+    });
+
+    expect(heuristic.mode).toBe("heuristic");
+    expect(heuristic.classes).toHaveLength(3);
+    expect(heuristic.classes[0]).toMatchObject({ day: 0, start: "09:00", end: "11:00", venue: "ICT Lab 2" });
+    expect(heuristic.classes[1]).toMatchObject({ day: 1, start: "10:00", end: "12:00" });
+    expect(heuristic.classes[2]).toMatchObject({ day: 4, start: "14:00", end: "16:00" });
+
+    const mockedGenerator: AiGenerator = {
+      async parseBrief() {
+        return { summary: "", weightPct: null, dueAt: null, requirements: [], tasks: [] };
+      },
+      async summarizeCatchUp() {
+        return { headline: "", keyDecisions: [], actionItems: [], blockers: [] };
+      },
+      async parseTimetable(input) {
+        expect(input.mimeType).toBe("image/png");
+        return {
+          classes: [
+            { id: "c1", day: 2, start: "14:00", end: "16:00", name: "BIIT 1301 Lab", venue: "Lab 2" },
+          ],
+          warnings: [],
+        };
+      },
+    };
+
+    const app = createApp({ aiGenerator: mockedGenerator });
+    const res = await request(app)
+      .post("/api/ai/parse-timetable")
+      .send({ fileBase64: "iVBORw0KGgo=", mimeType: "image/png", fileName: "timetable.png" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.mode).toBe("ai");
+    expect(res.body.classes).toHaveLength(1);
+    expect(res.body.classes[0]).toMatchObject({ day: 2, start: "14:00", end: "16:00", name: "BIIT 1301 Lab" });
   });
 });
