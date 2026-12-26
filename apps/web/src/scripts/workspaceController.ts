@@ -1542,23 +1542,23 @@ export function initWorkspace(): void {
                 )
                 .join("");
               return `
-                <div class="group flex min-w-0 items-center justify-between gap-3 border-b border-[#e8e6e1] py-3 text-[14px] hover:bg-[#f7f6f3]/60">
-                  <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                <div class="group flex min-w-0 flex-col gap-2 border-b border-[#e8e6e1] py-3 text-[14px] hover:bg-[#f7f6f3]/60 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                  <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-3 sm:items-center">
                     <input
                       type="checkbox"
                       data-action="toggle-sprint-task"
                       data-task-id="${escapeHtml(t.id)}"
                       ${t.completed ? "checked" : ""}
-                      class="h-4.5 w-4.5 shrink-0 rounded border-[#d6d3cb] accent-[#141413]"
+                      class="mt-0.5 h-4.5 w-4.5 shrink-0 rounded border-[#d6d3cb] accent-[#141413] sm:mt-0"
                     />
-                    <span class="min-w-0 flex-1 truncate ${t.completed ? "text-[#75736d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(t.title)}</span>
+                    <span class="min-w-0 flex-1 break-words leading-snug sm:truncate ${t.completed ? "text-[#75736d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(t.title)}</span>
                   </label>
-                  <div class="flex shrink-0 items-center gap-2.5">
+                  <div class="flex shrink-0 items-center justify-end gap-2.5 pl-7 sm:pl-0">
                     <select
                       data-action="reassign-task"
                       data-task-id="${escapeHtml(t.id)}"
                       aria-label="Task assignee"
-                      class="member-select"
+                      class="member-select max-w-[160px] truncate"
                       style="${memberSelectStyle(mc)}"
                     >
                       ${ownerOpts}
@@ -1791,15 +1791,17 @@ export function initWorkspace(): void {
 
               <div>${tasksListHtml}</div>
 
-              <form id="inline-task-form" class="flex flex-wrap items-center gap-2 pt-3.5">
-                <input name="title" required maxlength="160" placeholder="+ Add a sprint task…" class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:bg-white focus:outline-none" />
-                <select name="assignee" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none">
-                  ${addAssigneeOptions}
-                </select>
-                <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 rounded-md border border-[#e8e6e1] bg-white px-2 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
-                <button type="submit" class="rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
-                  Add
-                </button>
+              <form id="inline-task-form" class="flex flex-col gap-2 pt-3.5 sm:flex-row sm:items-center">
+                <input name="title" required maxlength="160" placeholder="+ Add a sprint task…" class="min-w-0 w-full flex-1 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:bg-white focus:outline-none" />
+                <div class="flex items-center gap-2">
+                  <select name="assignee" class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none sm:flex-initial">
+                    ${addAssigneeOptions}
+                  </select>
+                  <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 shrink-0 rounded-md border border-[#e8e6e1] bg-white px-2 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                  <button type="submit" class="shrink-0 rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+                    Add
+                  </button>
+                </div>
               </form>
             </div>
 
