@@ -407,14 +407,20 @@ export function initWorkspace(): void {
         state.leftPaneCollapsed,
         state.rightPaneCollapsed
       );
-      leftPaneEl!.classList.toggle("hidden", state.leftPaneCollapsed);
-      leftPaneEl!.classList.toggle("flex", !state.leftPaneCollapsed);
+      leftPaneEl!.classList.remove("hidden");
+      leftPaneEl!.classList.add("flex");
+      leftPaneEl!.classList.toggle("invisible", state.leftPaneCollapsed);
+      leftPaneEl!.classList.toggle("border-r-0", state.leftPaneCollapsed);
       centerPaneEl!.classList.remove("hidden");
       centerPaneEl!.classList.add("flex");
-      rightPaneEl!.classList.toggle("hidden", state.rightPaneCollapsed);
-      rightPaneEl!.classList.toggle("flex", !state.rightPaneCollapsed);
+      rightPaneEl!.classList.remove("hidden");
+      rightPaneEl!.classList.add("flex");
+      rightPaneEl!.classList.toggle("invisible", state.rightPaneCollapsed);
+      rightPaneEl!.classList.toggle("border-l-0", state.rightPaneCollapsed);
     } else {
       shellEl!.style.gridTemplateColumns = "1fr";
+      leftPaneEl!.classList.remove("invisible", "border-r-0");
+      rightPaneEl!.classList.remove("invisible", "border-l-0");
       leftPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "hierarchy");
       leftPaneEl!.classList.toggle("flex", state.activeMobilePane === "hierarchy");
       centerPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "workspace");
