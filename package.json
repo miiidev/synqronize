@@ -10,7 +10,11 @@
     "dev:web": "npm run dev --workspace=@synqronize/web",
     "build": "npm run build --workspace=@synqronize/web && npm run build --workspace=@synqronize/api",
     "test": "npm run test --workspace=@synqronize/api && npm run test --workspace=@synqronize/web",
+    "test:e2e": "playwright test",
     "typecheck": "npm run typecheck --workspace=@synqronize/api && npm run typecheck --workspace=@synqronize/web",
     "db:generate": "npm run db:generate --workspace=@synqronize/api"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

@@ -696,6 +696,7 @@ export function initWorkspace(): void {
           </div>
         </form>
       `;
+    } else if (state.activeTab === "doc") {
       tabPanelHtml = `
         <div class="flex items-center justify-between">
           <p class="text-xs font-medium text-[#475569]">Real-Time Collaborative Document</p>

@@ -89,9 +89,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
       <!-- Pane 2: Center Assignment Autopilot Workspace -->
       <main id="pane-center" class="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-white">
-        <header class="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#e5e7eb] px-6">
-          <div id="center-breadcrumb" class="flex min-w-0 items-center gap-2 text-xs"></div>
-          <div class="flex shrink-0 items-center gap-2">
+        <header class="flex h-14 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-[#e5e7eb] px-4">
+          <div id="center-breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs"></div>
+          <div class="flex shrink-0 items-center gap-1.5">
             <div id="presence-avatars" class="hidden items-center -space-x-1.5 sm:flex"></div>
             <span
               id="presence-pill"
@@ -102,14 +102,14 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <button
               id="toggle-left-pane"
               type="button"
-              class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb] lg:inline-flex"
+              class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb] lg:inline-flex"
             >
               Hide Sidebar
             </button>
             <button
               id="toggle-right-pane"
               type="button"
-              class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb] lg:inline-flex"
+              class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb] lg:inline-flex"
             >
               Hide Schedule
             </button>
