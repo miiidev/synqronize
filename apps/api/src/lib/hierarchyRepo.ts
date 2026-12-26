@@ -127,6 +127,9 @@ export interface HierarchyRepository {
     courseId: string,
     userId: string
   ): Promise<{ role: CourseMemberRole } | null>;
+  getCourseIdForTopic?(topicId: string): Promise<string | null>;
+  getCourseIdForAssignment?(assignmentId: string): Promise<string | null>;
+  getCourseIdForTask?(taskId: string): Promise<string | null>;
   listCourseMembersAndInvites?(
     courseId: string
   ): Promise<{ members: CourseMemberDto[]; invites: CourseInviteDto[] } | null>;
@@ -448,6 +451,30 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
         return { role: "OWNER" };
       }
       return null;
+    },
+
+    async getCourseIdForTopic(topicId) {
+      const topic = await prisma.topic.findUnique({
+        where: { id: topicId },
+        select: { courseId: true },
+      });
+      return topic?.courseId ?? null;
+    },
+
+    async getCourseIdForAssignment(assignmentId) {
+      const assignment = await prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        select: { topic: { select: { courseId: true } } },
+      });
+      return assignment?.topic?.courseId ?? null;
+    },
+
+    async getCourseIdForTask(taskId) {
+      const task = await prisma.sprintTask.findUnique({
+        where: { id: taskId },
+        select: { assignment: { select: { topic: { select: { courseId: true } } } } },
+      });
+      return task?.assignment?.topic?.courseId ?? null;
     },
 
     async listCourseMembersAndInvites(courseId) {

@@ -194,6 +194,14 @@ export function createApp(deps: AppDeps = {}): Express {
     return `${proto}://${host}`;
   }
 
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
   app.use(cors());
   app.use(express.json({ limit: "10mb" }));
 
@@ -390,6 +398,81 @@ export function createApp(deps: AppDeps = {}): Express {
     );
   }
 
+  async function requireCourseMember(
+    req: express.Request,
+    res: express.Response,
+    courseId: string
+  ): Promise<boolean> {
+    if (!requireAuth || !repo.getCourseMembership) return true;
+    const authUser = resolveAuthUser(req);
+    const membership = await repo.getCourseMembership(courseId, authUser.id);
+    if (!membership) {
+      res.status(404).json({ error: "Course not found." });
+      return false;
+    }
+    return true;
+  }
+
+  async function requireTopicMember(
+    req: express.Request,
+    res: express.Response,
+    topicId: string
+  ): Promise<boolean> {
+    if (!requireAuth || !repo.getCourseMembership || !repo.getCourseIdForTopic) return true;
+    const courseId = await repo.getCourseIdForTopic(topicId);
+    if (!courseId) {
+      res.status(404).json({ error: "Topic not found." });
+      return false;
+    }
+    const authUser = resolveAuthUser(req);
+    const membership = await repo.getCourseMembership(courseId, authUser.id);
+    if (!membership) {
+      res.status(404).json({ error: "Topic not found." });
+      return false;
+    }
+    return true;
+  }
+
+  async function requireAssignmentMember(
+    req: express.Request,
+    res: express.Response,
+    assignmentId: string
+  ): Promise<boolean> {
+    if (!requireAuth || !repo.getCourseMembership || !repo.getCourseIdForAssignment) return true;
+    const courseId = await repo.getCourseIdForAssignment(assignmentId);
+    if (!courseId) {
+      res.status(404).json({ error: "Assignment not found." });
+      return false;
+    }
+    const authUser = resolveAuthUser(req);
+    const membership = await repo.getCourseMembership(courseId, authUser.id);
+    if (!membership) {
+      res.status(404).json({ error: "Assignment not found." });
+      return false;
+    }
+    return true;
+  }
+
+  async function requireTaskMember(
+    req: express.Request,
+    res: express.Response,
+    taskId: string
+  ): Promise<boolean> {
+    if (!requireAuth || !repo.getCourseMembership || !repo.getCourseIdForTask) return true;
+    const courseId = await repo.getCourseIdForTask(taskId);
+    if (!courseId) {
+      res.status(404).json({ error: "Task not found." });
+      return false;
+    }
+    const authUser = resolveAuthUser(req);
+    const membership = await repo.getCourseMembership(courseId, authUser.id);
+    if (!membership) {
+      res.status(404).json({ error: "Task not found." });
+      return false;
+    }
+    return true;
+  }
+
   app.get("/api/courses", async (req, res, next) => {
     try {
       const authUser = resolveAuthUser(req);
@@ -463,6 +546,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.patch("/api/courses/:courseId", async (req, res, next) => {
     try {
+      if (!(await requireCourseMember(req, res, req.params.courseId))) return;
       const update: UpdateCourseInput = {};
       if (req.body?.code !== undefined) {
         const code = parseTrimmedString(req.body.code, 32);
@@ -709,6 +793,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/courses/:courseId/topics", async (req, res, next) => {
     try {
+      if (!(await requireCourseMember(req, res, req.params.courseId))) return;
       const title = parseTrimmedString(req.body?.title, 120);
       if (!title) {
         res.status(400).json({ error: "Topic title (1-120) is required." });
@@ -739,6 +824,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.patch("/api/topics/:topicId", async (req, res, next) => {
     try {
+      if (!(await requireTopicMember(req, res, req.params.topicId))) return;
       const update: UpdateTopicInput = {};
       if (req.body?.title !== undefined) {
         const title = parseTrimmedString(req.body.title, 120);
@@ -776,6 +862,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.delete("/api/topics/:topicId", async (req, res, next) => {
     try {
+      if (!(await requireTopicMember(req, res, req.params.topicId))) return;
       const deleted = await repo.deleteTopic(req.params.topicId);
       if (!deleted) {
         res.status(404).json({ error: "Topic not found." });
@@ -815,11 +902,20 @@ export function createApp(deps: AppDeps = {}): Express {
       const label = parseTrimmedString(obj.label, 80);
       const url = parseTrimmedString(obj.url, 500);
       if (!label || !url) return null;
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        return null;
+      }
+      if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+        return null;
+      }
       const id =
         typeof obj.id === "string" && obj.id.trim()
           ? obj.id.trim().slice(0, 64)
           : crypto.randomUUID().slice(0, 8);
-      links.push({ id, label, url });
+      links.push({ id, label, url: parsedUrl.toString() });
     }
     return links;
   }
@@ -958,6 +1054,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/topics/:topicId/assignments", async (req, res, next) => {
     try {
+      if (!(await requireTopicMember(req, res, req.params.topicId))) return;
       const parsed = parseAssignmentPayload(req.body);
       if (!parsed.ok) {
         res.status(400).json({ error: parsed.error });
@@ -979,6 +1076,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.get("/api/assignments/:assignmentId", async (req, res, next) => {
     try {
+      if (!(await requireAssignmentMember(req, res, req.params.assignmentId))) return;
       const assignment = await repo.getAssignment(req.params.assignmentId);
       if (!assignment) {
         res.status(404).json({ error: "Assignment not found." });
@@ -992,6 +1090,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.patch("/api/assignments/:assignmentId", async (req, res, next) => {
     try {
+      if (!(await requireAssignmentMember(req, res, req.params.assignmentId))) return;
       const update: UpdateAssignmentInput = {};
       if (req.body?.title !== undefined) {
         const title = parseTrimmedString(req.body.title, 160);
@@ -1067,6 +1166,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.delete("/api/assignments/:assignmentId", async (req, res, next) => {
     try {
+      if (!(await requireAssignmentMember(req, res, req.params.assignmentId))) return;
       const deleted = await repo.deleteAssignment(req.params.assignmentId);
       if (!deleted) {
         res.status(404).json({ error: "Assignment not found." });
@@ -1080,6 +1180,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/assignments/:assignmentId/tasks", async (req, res, next) => {
     try {
+      if (!(await requireAssignmentMember(req, res, req.params.assignmentId))) return;
       const rawList = Array.isArray(req.body?.tasks)
         ? req.body.tasks
         : req.body?.title
@@ -1132,6 +1233,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.patch("/api/tasks/:taskId", async (req, res, next) => {
     try {
+      if (!(await requireTaskMember(req, res, req.params.taskId))) return;
       const update: UpdateSprintTaskInput = {};
       if (req.body?.title !== undefined) {
         const title = parseTrimmedString(req.body.title, 160);
@@ -1195,6 +1297,7 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.delete("/api/tasks/:taskId", async (req, res, next) => {
     try {
+      if (!(await requireTaskMember(req, res, req.params.taskId))) return;
       const deleted = await repo.deleteSprintTask(req.params.taskId);
       if (!deleted) {
         res.status(404).json({ error: "Task not found." });
@@ -1208,11 +1311,13 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.get("/api/calendar/export.ics", async (req, res, next) => {
     try {
+      const authUser = resolveAuthUser(req);
       const assignmentId =
         typeof req.query.assignmentId === "string" ? req.query.assignmentId.trim() : "";
 
       let events: CalendarEvent[];
       if (assignmentId) {
+        if (!(await requireAssignmentMember(req, res, assignmentId))) return;
         const assignment = (await repo.getAssignment(assignmentId)) as AssignmentLike | null;
         if (!assignment) {
           res.status(404).json({ error: "Assignment not found." });
@@ -1221,7 +1326,9 @@ export function createApp(deps: AppDeps = {}): Express {
         const evt = assignmentToCalendarEvent(assignment);
         events = evt ? [evt] : [];
       } else {
-        const courses = (await repo.listCourses()) as CourseTreeLike[];
+        const courses = (await repo.listCourses(
+          requireAuth ? authUser.id : undefined
+        )) as CourseTreeLike[];
         events = coursesToCalendarEvents(courses);
       }
 
@@ -1239,7 +1346,10 @@ export function createApp(deps: AppDeps = {}): Express {
 
   app.post("/api/calendar/conflicts", async (req, res, next) => {
     try {
-      const courses = (await repo.listCourses()) as CourseTreeLike[];
+      const authUser = resolveAuthUser(req);
+      const courses = (await repo.listCourses(
+        requireAuth ? authUser.id : undefined
+      )) as CourseTreeLike[];
       const existingEvents = coursesToCalendarEvents(courses);
 
       let importedEvents: CalendarEvent[] = [];
@@ -1723,6 +1833,25 @@ export function createApp(deps: AppDeps = {}): Express {
       res.sendFile(path.join(webDistDir, "index.html"));
     });
   }
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      if (res.headersSent) return;
+      const rawMsg = err instanceof Error ? err.message : "Internal server error.";
+      const status =
+        typeof (err as { status?: unknown })?.status === "number"
+          ? ((err as { status: number }).status)
+          : 500;
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        error: status >= 500 ? "Internal server error." : sanitizeErrorMessage(rawMsg),
+      });
+    }
+  );
 
   return app;
 }

@@ -337,7 +337,7 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     await expect(page.locator("#center-workspace-body")).toContainText("% Rubric Ready", {
       timeout: 15_000,
     });
-    await expect(page.locator("#center-workspace-body")).toContainText("Met ✓");
+    await expect(page.locator("#center-workspace-body")).toContainText("Met");
     // Auto-check should have ticked both matching rubric items
     await expect(page.locator("#center-workspace-body")).toContainText("2 / 2");
 
@@ -380,11 +380,15 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     expect(overlapRes.status()).toBe(201);
 
     await page.reload();
-    await expect(page.locator("#nav-conflict-badge")).toContainText("1 Conflict", {
+    await expect(page.locator("#nav-conflict-badge")).toHaveText("1", {
       timeout: 15_000,
     });
 
     await page.locator("#nav-schedule-btn").click();
+    await page
+      .locator("button[data-action='switch-schedule-tab'][data-tab='deadlines']:visible")
+      .first()
+      .click();
     await expect(page.locator("#center-workspace-body")).toContainText(
       "Deadline Collision Detected"
     );
@@ -580,6 +584,11 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     await page.locator("button[data-mobile-pane='schedule']").click();
     await expect(page.locator("#pane-center")).toBeVisible();
     await expect(page.locator("#center-breadcrumb")).toContainText("Schedule");
+    await expect(page.locator("#center-workspace-body")).toContainText("My Weekly Plan");
+    await page
+      .locator("button[data-action='switch-schedule-tab'][data-tab='deadlines']:visible")
+      .first()
+      .click();
     await expect(page.locator("#center-workspace-body")).toContainText("UPCOMING DEADLINES");
 
     await context.setOffline(true);
@@ -587,6 +596,89 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     await expect(page.locator("#offline-banner")).toBeVisible();
     await expect(page.locator("#api-health-pill")).toHaveText("Offline");
     await context.setOffline(false);
+
+    await cleanupCoursesByPrefix(page.request, code);
+  });
+
+  test("7. Personal Weekly Timetable (Sample + Portal Text Extract) -> My Weekly Plan Auto-Scheduler", async ({
+    page,
+  }) => {
+    const code = uniqueCode();
+    await signUpAndEnterWorkspace(page, "Planner Student");
+
+    const dueSoon = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+    const { assignmentId } = await createCourseAndAssignmentViaApi(page.request, code, {
+      title: `Planner Project ${code}`,
+      dueAt: dueSoon,
+    });
+
+    const taskTitle = `Auto-Scheduled Task ${code}`;
+    const taskRes = await page.request.post(`/api/assignments/${assignmentId}/tasks`, {
+      data: {
+        tasks: [
+          {
+            title: taskTitle,
+            assignee: "Planner Student",
+            estimatedHours: 2,
+            priority: "HIGH",
+          },
+        ],
+      },
+    });
+    expect(taskRes.status()).toBe(201);
+
+    await page.reload();
+    await page.locator("#nav-schedule-btn").click();
+    await expect(page.locator("#center-workspace-body")).toContainText("My Weekly Plan");
+
+    // Switch to My Timetable tab, load sample timetable, and extract a class from portal text
+    await page
+      .locator("button[data-action='switch-schedule-tab'][data-tab='timetable']:visible")
+      .first()
+      .click();
+    await expect(page.locator("#center-workspace-body")).toContainText("My Weekly Timetable");
+
+    await page
+      .locator("button[data-action='schedule-load-sample-timetable']:visible")
+      .first()
+      .click();
+    await expect(page.locator("#center-workspace-body")).toContainText("FIXED WEEKLY CLASSES · 5", {
+      timeout: 10_000,
+    });
+
+    await page
+      .locator("#timetable-extract-text")
+      .fill("MATH 2104 | Friday | 09:00 - 11:00 | Room 4B");
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/ai/parse-timetable") && res.request().method() === "POST"
+      ),
+      page.locator("#timetable-extract-form button[type='submit']").click(),
+    ]);
+    await expect(page.locator("#center-workspace-body")).toContainText("MATH 2104", {
+      timeout: 15_000,
+    });
+
+    // Switch back to My Weekly Plan and verify task was auto-placed around classes
+    await page
+      .locator("button[data-action='switch-schedule-tab'][data-tab='plan']:visible")
+      .first()
+      .click();
+    await expect(page.locator("#center-workspace-body")).toContainText(taskTitle, {
+      timeout: 10_000,
+    });
+
+    const desktopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(desktopOverflow).toBe(false);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileScheduleOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(mobileScheduleOverflow).toBe(false);
 
     await cleanupCoursesByPrefix(page.request, code);
   });

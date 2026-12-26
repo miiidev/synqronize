@@ -144,6 +144,18 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function safeExternalUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return "#";
+}
+
 function formatShortDue(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -1621,7 +1633,7 @@ export function initWorkspace(): void {
               }
               return `
                 <div class="flex min-w-0 items-center justify-between gap-2 py-1.5 text-[13px]">
-                  <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#141413] hover:underline">
+                  <a href="${escapeHtml(safeExternalUrl(lnk.url))}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#141413] hover:underline">
                     ${escapeHtml(lnk.label)}
                   </a>
                   <div class="flex shrink-0 items-center gap-2">
@@ -4208,9 +4220,17 @@ export function initWorkspace(): void {
       void signOutApi().finally(() => {
         currentUser = null;
         activeView = "home";
+        activeScheduleTab = "plan";
         studioDraft = null;
         courses = [];
+        serverByokKeys = [];
+        reportAuditByAssignment.clear();
+        userTimetable = sanitizeTimetable({});
+        byokConfig = loadByokConfig(null);
         window.localStorage.removeItem("synqronize:courses:cache:v1");
+        window.localStorage.removeItem("synqronize:user-timetable:v1");
+        window.localStorage.removeItem("synqronize:byok:v1");
+        window.localStorage.removeItem("synqronize:workspace:v1");
         realtime.disconnect();
         document.getElementById("app-shell-container")?.classList.add("hidden");
         document.getElementById("app-shell-container")?.classList.remove("flex");
@@ -4247,7 +4267,7 @@ export function initWorkspace(): void {
       if (text && textarea) {
         textarea.value = text;
         textarea.focus();
-        showToast("Sample brief loaded — click Analyze Brief →");
+        showToast("Sample brief loaded — click Build Gameplan →");
       }
     } else if (action === "seed-sample") {
       void seedSampleWorkspace(target as HTMLButtonElement);

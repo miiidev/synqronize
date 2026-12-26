@@ -59,7 +59,18 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  const data = (await res.json()) as unknown;
+  // Keep-alive JSON endpoints flush 200 headers early and emit { error } on failure
+  if (
+    data &&
+    typeof data === "object" &&
+    !Array.isArray(data) &&
+    typeof (data as { error?: unknown }).error === "string" &&
+    Object.keys(data as Record<string, unknown>).length === 1
+  ) {
+    throw new Error((data as { error: string }).error);
+  }
+  return data as T;
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {

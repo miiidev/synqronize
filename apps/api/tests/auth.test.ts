@@ -317,6 +317,16 @@ describe("auth helpers & session enforcement", () => {
     const listB1 = await agentB.get("/api/courses");
     expect(listB1.body).toHaveLength(0);
 
+    // User B cannot modify User A's course or export User A's calendar
+    const patchByNonMember = await agentB
+      .patch(`/api/courses/${courseId}`)
+      .send({ title: "Hijacked" });
+    expect(patchByNonMember.status).toBe(404);
+
+    const icsByB = await agentB.get("/api/calendar/export.ics");
+    expect(icsByB.status).toBe(200);
+    expect(icsByB.text).not.toContain("CS401");
+
     // User A generates invite link, User B previews & accepts it
     const invRes = await agentA.post(`/api/courses/${courseId}/invites`).send({});
     expect(invRes.status).toBe(201);
@@ -336,6 +346,20 @@ describe("auth helpers & session enforcement", () => {
     // Member cannot delete course owned by User A
     const delByMember = await agentB.delete(`/api/courses/${courseId}`);
     expect(delByMember.status).toBe(403);
+
+    // Security headers are present and X-Powered-By is disabled
+    expect(listB2.headers["x-content-type-options"]).toBe("nosniff");
+    expect(listB2.headers["x-frame-options"]).toBe("DENY");
+    expect(listB2.headers["x-powered-by"]).toBeUndefined();
+
+    // Rejects javascript: protocol in quickLinks (stored XSS guard)
+    const xssLinkRes = await agentA
+      .post(`/api/courses/${courseId}/assignments`)
+      .send({
+        title: "Security Check",
+        quickLinks: [{ id: "bad", label: "Evil", url: "javascript:alert(1)" }],
+      });
+    expect(xssLinkRes.status).toBe(400);
   });
 
   it("exchanges both Neon JWT and Neon sessionToken via /api/auth/exchange", async () => {

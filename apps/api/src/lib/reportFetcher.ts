@@ -107,9 +107,18 @@ export function extractDocxTextFromBuffer(buffer: Buffer): string {
 
       const slice = buffer.subarray(dataStart, dataEnd);
       if (compressionMethod === 0) {
+        if (slice.length > 20 * 1024 * 1024) {
+          throw new ReportFetchError("The .docx XML payload exceeds the 20 MB safety limit.");
+        }
         documentXml = slice.toString("utf8");
       } else if (compressionMethod === 8) {
-        documentXml = inflateRawSync(slice).toString("utf8");
+        try {
+          documentXml = inflateRawSync(slice, {
+            maxOutputLength: 20 * 1024 * 1024,
+          }).toString("utf8");
+        } catch {
+          throw new ReportFetchError("The .docx XML payload is corrupt or exceeds the 20 MB safety limit.");
+        }
       } else {
         throw new ReportFetchError(
           `Unsupported .docx compression method (${compressionMethod}).`

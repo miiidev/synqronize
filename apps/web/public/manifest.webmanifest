@@ -1,11 +1,11 @@
 {
   "name": "Synqronize — Group Project Autopilot",
   "short_name": "Synqronize",
-  "description": "Desktop-first three-pane group project autopilot for Courses, Topics, and Assignments.",
+  "description": "Brief-first group project autopilot & personal weekly study scheduler for university teams.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#4338ca",
+  "theme_color": "#141413",
   "icons": [
     {
       "src": "/icons/icon-192.svg",
