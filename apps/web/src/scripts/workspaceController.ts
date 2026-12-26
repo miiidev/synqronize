@@ -2840,19 +2840,27 @@ export function initWorkspace(): void {
       const btn = target as HTMLButtonElement;
       setButtonBusy(btn, true, "Launching…");
       const draft = studioDraft;
+      const safeTitle = (draft.title.trim() || "New Group Project").slice(0, 160);
+      const safeWeight = Math.min(100, Math.max(0, Math.round(Number(draft.weightPct) || 0)));
+      const safeRubric = draft.rubricItems
+        .map((r) => ({
+          ...r,
+          text: r.text.trim().slice(0, 480),
+        }))
+        .filter((r) => r.text.length > 0);
       void createCourseAssignment(draft.courseId, {
-        title: draft.title.trim() || "New Group Project",
-        weightPct: draft.weightPct,
+        title: safeTitle,
+        weightPct: safeWeight,
         dueAt: draft.dueAt,
         description: draft.parsed.summary || draft.briefText || null,
-        rubricItems: draft.rubricItems,
+        rubricItems: safeRubric,
       })
         .then(async (created) => {
           if (draft.parsed.tasks.length > 0) {
             await createSprintTasks(
               created.id,
               draft.parsed.tasks.map((t) => ({
-                title: t.title,
+                title: (t.title.trim() || "Sprint Task").slice(0, 160),
                 assignee: t.assignee,
                 estimatedHours: t.estimatedHours,
                 priority: t.priority,

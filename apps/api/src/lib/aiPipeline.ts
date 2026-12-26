@@ -125,7 +125,7 @@ export function splitWorkloadFairly(
 
   const normalized = rawTasks.map((t, idx) => ({
     id: t.id ?? `task-${idx + 1}-${crypto.randomUUID().slice(0, 6)}`,
-    title: t.title.trim() || `Task ${idx + 1}`,
+    title: (t.title.trim() || `Task ${idx + 1}`).slice(0, 160),
     estimatedHours:
       typeof t.estimatedHours === "number" && Number.isFinite(t.estimatedHours)
         ? Math.max(0.5, Math.round(t.estimatedHours * 10) / 10)
@@ -324,12 +324,22 @@ export function createVercelAiGenerator(options?: {
       });
 
       return {
-        title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : null,
+        title:
+          typeof parsed.title === "string" && parsed.title.trim()
+            ? parsed.title.trim().slice(0, 150)
+            : null,
         summary: typeof parsed.summary === "string" ? parsed.summary : "Parsed assignment brief.",
-        weightPct: typeof parsed.weightPct === "number" ? parsed.weightPct : null,
+        weightPct:
+          typeof parsed.weightPct === "number" && Number.isFinite(parsed.weightPct)
+            ? Math.min(100, Math.max(0, Math.round(parsed.weightPct)))
+            : null,
         dueAt: typeof parsed.dueAt === "string" ? parsed.dueAt : null,
         requirements: Array.isArray(parsed.requirements)
-          ? parsed.requirements.filter((r): r is string => typeof r === "string")
+          ? parsed.requirements
+              .filter((r): r is string => typeof r === "string")
+              .map((r) => r.trim().slice(0, 400))
+              .filter(Boolean)
+              .slice(0, 20)
           : [],
         tasks: Array.isArray(parsed.tasks) ? (parsed.tasks as RawSprintTask[]) : [],
       };

@@ -111,6 +111,8 @@ function createInMemoryRepo() {
         weightPct?: number;
         dueAt?: string | null;
         status?: string;
+        rubricItems?: Array<{ id: string; text: string; checked: boolean }>;
+        quickLinks?: Array<{ id: string; label: string; url: string }>;
       }
     ) {
       for (const course of courses) {
@@ -125,7 +127,9 @@ function createInMemoryRepo() {
             status: input.status ?? "TODO",
             topicId,
             sprintTasks: [],
-          };
+            ...(input.rubricItems ? { rubricItems: input.rubricItems } : {}),
+            ...(input.quickLinks ? { quickLinks: input.quickLinks } : {}),
+          } as AssignmentRecord;
           topic.assignments.push(assignment);
           return assignment;
         }
@@ -536,5 +540,20 @@ describe("Courses -> Topics -> Assignments hierarchy API", () => {
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.rubricItems).toHaveLength(1);
     expect(patchRes.body.quickLinks[0].label).toBe("GitHub Repo");
+
+    const longRubricText = "A".repeat(320);
+    const longAssignRes = await request(app)
+      .post(`/api/courses/${courseId}/assignments`)
+      .send({
+        title: "Long Rubric Lab",
+        weightPct: 20,
+        rubricItems: [
+          { id: "r-long", text: longRubricText, checked: false },
+          { id: "r-empty", text: "   ", checked: false },
+        ],
+      });
+    expect(longAssignRes.status).toBe(201);
+    expect(longAssignRes.body.rubricItems).toHaveLength(1);
+    expect(longAssignRes.body.rubricItems[0].text).toBe(longRubricText);
   });
 });

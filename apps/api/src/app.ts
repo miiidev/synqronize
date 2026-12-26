@@ -792,8 +792,10 @@ export function createApp(deps: AppDeps = {}): Express {
     for (const item of raw.slice(0, 50)) {
       if (!item || typeof item !== "object") return null;
       const obj = item as Record<string, unknown>;
-      const text = parseTrimmedString(obj.text, 240);
-      if (!text) return null;
+      if (typeof obj.text !== "string") return null;
+      const trimmed = obj.text.trim();
+      if (!trimmed) continue;
+      const text = trimmed.slice(0, 500);
       const id =
         typeof obj.id === "string" && obj.id.trim()
           ? obj.id.trim().slice(0, 64)
