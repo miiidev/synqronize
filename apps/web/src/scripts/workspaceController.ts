@@ -260,11 +260,11 @@ function toDatetimeLocalValue(iso: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-const ICON_CHEVRON_DOWN = `<svg class="h-4 w-4 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg class="h-4 w-4 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_PLUS = `<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
-const ICON_EDIT = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_TRASH = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_DOWN = `<svg class="h-4 w-4 shrink-0 text-[#52514d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_RIGHT = `<svg class="h-4 w-4 shrink-0 text-[#52514d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_PLUS = `<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
+const ICON_EDIT = `<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_TRASH = `<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#245b35]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
 
@@ -871,14 +871,14 @@ export function initWorkspace(): void {
                     assignment.status === "DONE"
                       ? `<span class="font-mono-code text-[12px] font-semibold text-[#245b35]">✓</span>`
                       : dueLabel
-                        ? `<span class="font-mono-code shrink-0 text-[12px] text-[#75736d]">${escapeHtml(dueLabel)}</span>`
-                        : `<span class="font-mono-code shrink-0 text-[12px] text-[#75736d]">${assignment.weightPct}%</span>`;
+                        ? `<span class="font-mono-code shrink-0 text-[12px] font-medium text-[#52514d]">${escapeHtml(dueLabel)}</span>`
+                        : `<span class="font-mono-code shrink-0 text-[12px] font-medium text-[#52514d]">${assignment.weightPct}%</span>`;
 
                   return `
                     <div class="group flex items-center justify-between gap-2 rounded-md px-2.5 py-2 ${
                       isSelected
                         ? "bg-[#eceae4] font-semibold text-[#141413]"
-                        : "text-[#5c5b57] hover:bg-[#eceae4]/60 hover:text-[#141413]"
+                        : "text-[#3f3e3a] hover:bg-[#eceae4]/60 hover:text-[#141413]"
                     }">
                       <button
                         type="button"
@@ -897,7 +897,7 @@ export function initWorkspace(): void {
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
-                          class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
+                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#52514d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
                         >${ICON_TRASH}</button>
                       </div>
                     </div>
@@ -917,13 +917,13 @@ export function initWorkspace(): void {
               >
                 ${courseExpanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
                 <span class="font-mono-code shrink-0 text-[13px] font-semibold text-[#141413]">${escapeHtml(course.code)}</span>
-                <span class="truncate text-[13.5px] font-medium text-[#5c5b57]">${escapeHtml(course.title)}</span>
+                <span class="truncate text-[14px] font-medium text-[#3f3e3a]">${escapeHtml(course.title)}</span>
               </button>
-              <div class="flex shrink-0 items-center gap-0.5">
-                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-7 items-center rounded-md px-2 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] lg:hidden lg:group-hover:inline-flex">Team</button>
-                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#141413] opacity-75 hover:bg-[#f1f0ec] hover:opacity-100">${ICON_PLUS}</button>
-                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#5c5b57] hover:bg-white lg:hidden lg:group-hover:inline-flex">${ICON_EDIT}</button>
-                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex">${ICON_TRASH}</button>
+              <div class="flex shrink-0 items-center gap-1">
+                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-8 items-center rounded-md border border-[#e8e6e1] bg-white px-2.5 text-[12px] font-semibold text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f1f0ec] lg:hidden lg:group-hover:inline-flex">Team</button>
+                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#141413] hover:bg-[#eceae4]">${ICON_PLUS}</button>
+                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#454440] hover:bg-white lg:hidden lg:group-hover:inline-flex">${ICON_EDIT}</button>
+                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#52514d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
             </div>
             ${assignmentsHtml}
@@ -1598,8 +1598,8 @@ export function initWorkspace(): void {
                     >
                       ${ownerOpts}
                     </select>
-                    <span class="font-mono-code w-10 text-right text-[12px] text-[#75736d]">${t.estimatedHours}h</span>
-                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#75736d] opacity-75 hover:bg-[#fcecec] hover:text-[#9e2a2b] hover:opacity-100">${ICON_TRASH}</button>
+                    <span class="font-mono-code w-10 text-right text-[12px] font-medium text-[#52514d]">${t.estimatedHours}h</span>
+                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[#52514d] hover:border-[#f3d0d0] hover:bg-[#fcecec] hover:text-[#9e2a2b]">${ICON_TRASH}</button>
                   </div>
                 </div>
               `;
@@ -1647,7 +1647,7 @@ export function initWorkspace(): void {
                     </label>
                     <div class="flex shrink-0 items-center gap-1.5">
                       ${statusPill}
-                      <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[16px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Delete deliverable">×</button>
+                      <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[16px] text-[#52514d] hover:border-[#f3d0d0] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Delete deliverable">×</button>
                     </div>
                   </div>
                   ${
@@ -1680,8 +1680,8 @@ export function initWorkspace(): void {
                     ${escapeHtml(lnk.label)}
                   </a>
                   <div class="flex shrink-0 items-center gap-1.5">
-                    <span class="font-mono-code text-[12px] text-[#75736d]">${escapeHtml(host)} ↗</span>
-                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[16px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Remove link">×</button>
+                    <span class="font-mono-code text-[12px] text-[#52514d]">${escapeHtml(host)} ↗</span>
+                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[16px] text-[#52514d] hover:border-[#f3d0d0] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Remove link">×</button>
                   </div>
                 </div>
               `;
