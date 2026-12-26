@@ -58,22 +58,32 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         </nav>
 
         <div class="flex h-14 shrink-0 items-center justify-between border-t border-[#e5e7eb] px-3.5">
-          <div class="flex items-center gap-2.5">
-            <div class="flex h-7.5 w-7.5 items-center justify-center rounded-full border border-[#c7d2fe] bg-[#eef2ff] text-[11px] font-semibold text-[#4338ca]">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full border border-[#c7d2fe] bg-[#eef2ff] text-[11px] font-semibold text-[#4338ca]">
               SJ
             </div>
-            <div>
-              <div class="text-xs font-semibold text-[#0f172a]">Syahmi J.</div>
-              <div class="text-[10px] font-medium text-[#6d28d9]">Autopilot PWA</div>
+            <div class="min-w-0">
+              <div class="truncate text-xs font-semibold text-[#0f172a]">Syahmi J.</div>
+              <div id="byok-status-badge" class="truncate text-[10px] font-medium text-[#6d28d9]">Autopilot · Default</div>
             </div>
           </div>
-          <button
-            id="pwa-install-btn"
-            type="button"
-            class="hidden rounded-md bg-[#eef2ff] px-2 py-1 text-[10px] font-semibold text-[#4338ca] hover:bg-[#e0e7ff]"
-          >
-            Install App
-          </button>
+          <div class="flex items-center gap-1">
+            <button
+              id="pwa-install-btn"
+              type="button"
+              class="hidden rounded-md bg-[#eef2ff] px-2 py-1 text-[10px] font-semibold text-[#4338ca] hover:bg-[#e0e7ff]"
+            >
+              Install
+            </button>
+            <button
+              type="button"
+              data-action="byok-settings"
+              title="Configure BYOK AI Keys"
+              class="rounded-md bg-[#f1f3f7] px-2 py-1 text-xs text-[#475569] hover:bg-[#eef2ff] hover:text-[#4338ca]"
+            >
+              ⚙
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -82,6 +92,13 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <header class="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#e5e7eb] px-6">
           <div id="center-breadcrumb" class="flex min-w-0 items-center gap-2 text-xs"></div>
           <div class="flex shrink-0 items-center gap-2">
+            <div id="presence-avatars" class="hidden items-center -space-x-1.5 sm:flex"></div>
+            <span
+              id="presence-pill"
+              class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]"
+            >
+              1 live
+            </span>
             <button
               id="toggle-left-pane"
               type="button"
@@ -107,14 +124,65 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <div class="flex h-14 shrink-0 items-center justify-between border-b border-[#e5e7eb] px-4.5">
           <div class="flex items-center gap-2">
             <span class="text-[13px] font-semibold text-[#0f172a]">Shared Schedule</span>
-            <span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
-              Sync Ready
+            <span
+              id="schedule-conflict-badge"
+              class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]"
+            >
+              Conflict-Free
             </span>
           </div>
-          <span class="rounded-md border border-[#e5e7eb] px-2 py-1 text-[11px] font-medium text-[#475569]">.ics</span>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-action="import-ics"
+              class="rounded-md border border-[#e5e7eb] px-2 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb]"
+            >
+              Import .ics
+            </button>
+            <a
+              href="/api/calendar/export.ics"
+              download="synqronize-schedule.ics"
+              class="rounded-md border border-[#e5e7eb] px-2 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f8f9fb]"
+            >
+              Export .ics
+            </a>
+          </div>
         </div>
 
         <div id="schedule-pane-body" class="flex-1 overflow-y-auto p-4"></div>
+
+        <!-- Team Chat (Assignment-scoped) -->
+        <div class="flex h-64 shrink-0 flex-col border-t border-[#e5e7eb] bg-[#f8f9fb]">
+          <div class="flex items-center justify-between border-b border-[#e5e7eb] bg-white px-4 py-2">
+            <span class="text-xs font-semibold text-[#0f172a]">Team Chat</span>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                data-action="catch-up"
+                class="rounded-md bg-[#f5f3ff] px-2 py-0.5 text-[10px] font-semibold text-[#6d28d9] hover:bg-[#ede9fe]"
+              >
+                ✦ Catch-Up
+              </button>
+              <span id="chat-room-label" class="font-mono-code text-[10px] text-[#94a3b8]">No room</span>
+            </div>
+          </div>
+          <div id="catch-up-card" class="hidden border-b border-[#ddd6fe] bg-[#f5f3ff] p-2.5 text-[11px] text-[#0f172a]"></div>
+          <div id="chat-messages" class="flex-1 space-y-2 overflow-y-auto p-3 text-xs"></div>
+          <form id="chat-form" class="flex gap-1.5 border-t border-[#e5e7eb] bg-white p-2.5">
+            <input
+              id="chat-input"
+              type="text"
+              placeholder="Message teammates…"
+              class="flex-1 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#4338ca] focus:outline-none"
+            />
+            <button
+              type="submit"
+              class="rounded-lg bg-[#4338ca] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730a3]"
+            >
+              Send
+            </button>
+          </form>
+        </div>
       </aside>
     </div>
 

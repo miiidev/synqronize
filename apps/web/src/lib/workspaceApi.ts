@@ -155,3 +155,214 @@ export function deleteAssignment(assignmentId: string): Promise<void> {
     method: "DELETE",
   });
 }
+
+export interface CalendarConflictResponse {
+  conflictFree: boolean;
+  conflicts: Array<{
+    eventA: { uid: string; title: string; start: string; end: string };
+    eventB: { uid: string; title: string; start: string; end: string };
+    overlapMinutes: number;
+  }>;
+  events: Array<{
+    uid: string;
+    title: string;
+    description: string | null;
+    start: string;
+    end: string;
+    source: "assignment" | "import";
+  }>;
+}
+
+export interface CalendarImportResponse extends CalendarConflictResponse {
+  importedCount: number;
+  assignments?: AssignmentNode[];
+}
+
+export function getIcsExportUrl(assignmentId?: string): string {
+  if (!assignmentId) return "/api/calendar/export.ics";
+  return `/api/calendar/export.ics?assignmentId=${encodeURIComponent(assignmentId)}`;
+}
+
+export function importIcsCalendar(
+  icsContent: string,
+  topicId?: string
+): Promise<CalendarImportResponse> {
+  return requestJson<CalendarImportResponse>("/api/calendar/import", {
+    method: "POST",
+    body: JSON.stringify({
+      icsContent,
+      ...(topicId ? { topicId } : {}),
+    }),
+  });
+}
+
+export function fetchCalendarConflicts(
+  icsContent?: string
+): Promise<CalendarConflictResponse> {
+  return requestJson<CalendarConflictResponse>("/api/calendar/conflicts", {
+    method: "POST",
+    body: JSON.stringify(icsContent !== undefined ? { icsContent } : {}),
+  });
+}
+
+export interface SprintTaskDto {
+  id: string;
+  title: string;
+  estimatedHours: number;
+  priority: "HIGH" | "MEDIUM" | "LOW";
+  assignee: string;
+}
+
+export interface ParsedBriefDto {
+  mode: "ai" | "heuristic";
+  summary: string;
+  weightPct: number | null;
+  dueAt: string | null;
+  requirements: string[];
+  tasks: SprintTaskDto[];
+  memberLoads: Record<string, number>;
+}
+
+export interface CatchUpSummaryDto {
+  mode: "ai" | "heuristic";
+  headline: string;
+  keyDecisions: string[];
+  actionItems: string[];
+  blockers: string[];
+  messageCount: number;
+}
+
+export function parseAssignmentBrief(
+  input: {
+    text?: string;
+    fileBase64?: string;
+    mimeType?: string;
+    fileName?: string;
+    teamMembers?: string[];
+  },
+  headers?: Record<string, string>
+): Promise<ParsedBriefDto> {
+  return requestJson<ParsedBriefDto>("/api/ai/parse-brief", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(input),
+  });
+}
+
+export function rebalanceWorkload(input: {
+  tasks: Array<{ id?: string; title: string; estimatedHours: number; priority?: "HIGH" | "MEDIUM" | "LOW" }>;
+  teamMembers: string[];
+}): Promise<{ tasks: SprintTaskDto[]; memberLoads: Record<string, number> }> {
+  return requestJson<{ tasks: SprintTaskDto[]; memberLoads: Record<string, number> }>(
+    "/api/ai/split-workload",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export function fetchCatchUpSummary(
+  input: {
+    assignmentTitle: string;
+    docContent?: string;
+    messages?: Array<{ author: string; text: string; createdAt?: string }>;
+  },
+  headers?: Record<string, string>
+): Promise<CatchUpSummaryDto> {
+  return requestJson<CatchUpSummaryDto>("/api/ai/catch-up", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(input),
+  });
+}
+
+export interface ByokKeyMetadataDto {
+  provider: "openai" | "google";
+  maskedKey: string;
+  model: string | null;
+  updatedAt: string;
+}
+
+export function listByokKeys(userId: string): Promise<{ keys: ByokKeyMetadataDto[] }> {
+  return requestJson<{ keys: ByokKeyMetadataDto[] }>("/api/byok/keys", {
+    headers: { "X-User-Id": userId },
+  });
+}
+
+export function saveServerByokKey(
+  userId: string,
+  input: { provider: "openai" | "google"; apiKey: string; model?: string }
+): Promise<{ key: ByokKeyMetadataDto }> {
+  return requestJson<{ key: ByokKeyMetadataDto }>("/api/byok/keys", {
+    method: "POST",
+    headers: { "X-User-Id": userId },
+    body: JSON.stringify(input),
+  });
+}
+
+export function revokeServerByokKey(
+  userId: string,
+  provider: "openai" | "google"
+): Promise<void> {
+  return requestJson<void>(`/api/byok/keys/${encodeURIComponent(provider)}`, {
+    method: "DELETE",
+    headers: { "X-User-Id": userId },
+  });
+}
+
+export function testByokKey(
+  userId: string,
+  input: { provider: "openai" | "google"; apiKey?: string; model?: string }
+): Promise<{ ok: boolean; provider: string; latencyMs?: number; error?: string }> {
+  return requestJson<{ ok: boolean; provider: string; latencyMs?: number; error?: string }>(
+    "/api/byok/test",
+    {
+      method: "POST",
+      headers: { "X-User-Id": userId },
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export interface ResourceDto {
+  id: string;
+  assignmentId: string;
+  kind: "CODE" | "DIAGRAM" | "LINK";
+  title: string;
+  content: string | null;
+  url: string | null;
+  language: string | null;
+  createdAt: string;
+}
+
+export function listResources(assignmentId: string): Promise<ResourceDto[]> {
+  return requestJson<ResourceDto[]>(
+    `/api/assignments/${encodeURIComponent(assignmentId)}/resources`
+  );
+}
+
+export function createResource(
+  assignmentId: string,
+  input: {
+    kind: "CODE" | "DIAGRAM" | "LINK";
+    title: string;
+    content?: string | null;
+    url?: string | null;
+    language?: string | null;
+  }
+): Promise<ResourceDto> {
+  return requestJson<ResourceDto>(
+    `/api/assignments/${encodeURIComponent(assignmentId)}/resources`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export function deleteResource(resourceId: string): Promise<void> {
+  return requestJson<void>(`/api/resources/${encodeURIComponent(resourceId)}`, {
+    method: "DELETE",
+  });
+}

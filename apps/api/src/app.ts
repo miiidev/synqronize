@@ -4,6 +4,34 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  createVercelAiGenerator,
+  generateCatchUpSummary,
+  parseAndSplitBrief,
+  splitWorkloadFairly,
+  type AiGenerator,
+  type RawSprintTask,
+} from "./lib/aiPipeline.js";
+import {
+  createInMemoryByokStore,
+  defaultByokPing,
+  parseByokProvider,
+  resolveByokCredentials,
+  sanitizeErrorMessage,
+  type ByokPingFn,
+  type ByokProvider,
+  type ByokStore,
+} from "./lib/byokVault.js";
+import {
+  assignmentToCalendarEvent,
+  coursesToCalendarEvents,
+  detectConflicts,
+  generateIcsCalendar,
+  parseIcsCalendar,
+  type AssignmentLike,
+  type CalendarEvent,
+  type CourseTreeLike,
+} from "./lib/calendarSync.js";
+import {
   ASSIGNMENT_STATUSES,
   createPrismaHierarchyRepo,
   type AssignmentStatus,
@@ -13,10 +41,25 @@ import {
   type UpdateTopicInput,
 } from "./lib/hierarchyRepo.js";
 import { checkDbConnection, prisma } from "./lib/prisma.js";
+import {
+  createInMemoryResourceRepo,
+  isSafeHttpUrl,
+  parseResourceKind,
+  type ResourceRepository,
+} from "./lib/resourceRepo.js";
 
 export interface AppDeps {
   checkDb?: () => Promise<boolean>;
   repo?: HierarchyRepository;
+  resourceRepo?: ResourceRepository;
+  aiGenerator?: AiGenerator;
+  aiGeneratorFactory?: (options: {
+    provider?: ByokProvider;
+    apiKey?: string;
+    model?: string;
+  }) => AiGenerator | null;
+  byokStore?: ByokStore;
+  byokPing?: ByokPingFn;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,9 +104,13 @@ export function createApp(deps: AppDeps = {}): Express {
   const app = express();
   const checkDb = deps.checkDb ?? checkDbConnection;
   const repo = deps.repo ?? createPrismaHierarchyRepo(prisma);
+  const resourceRepo = deps.resourceRepo ?? createInMemoryResourceRepo();
+  const byokStore = deps.byokStore ?? createInMemoryByokStore();
+  const byokPing = deps.byokPing ?? defaultByokPing;
+  const aiGeneratorFactory = deps.aiGeneratorFactory ?? createVercelAiGenerator;
 
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: "10mb" }));
 
   app.get("/api/health", async (_req, res) => {
     const dbOk = await checkDb();
@@ -382,6 +429,419 @@ export function createApp(deps: AppDeps = {}): Express {
       const deleted = await repo.deleteAssignment(req.params.assignmentId);
       if (!deleted) {
         res.status(404).json({ error: "Assignment not found." });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/calendar/export.ics", async (req, res, next) => {
+    try {
+      const assignmentId =
+        typeof req.query.assignmentId === "string" ? req.query.assignmentId.trim() : "";
+
+      let events: CalendarEvent[];
+      if (assignmentId) {
+        const assignment = (await repo.getAssignment(assignmentId)) as AssignmentLike | null;
+        if (!assignment) {
+          res.status(404).json({ error: "Assignment not found." });
+          return;
+        }
+        const evt = assignmentToCalendarEvent(assignment);
+        events = evt ? [evt] : [];
+      } else {
+        const courses = (await repo.listCourses()) as CourseTreeLike[];
+        events = coursesToCalendarEvents(courses);
+      }
+
+      const ics = generateIcsCalendar(events);
+      res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="synqronize-schedule.ics"'
+      );
+      res.status(200).send(ics);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/calendar/import", async (req, res, next) => {
+    try {
+      const icsContent =
+        typeof req.body?.icsContent === "string" ? req.body.icsContent : "";
+      const parsedEvents = parseIcsCalendar(icsContent);
+      if (parsedEvents.length === 0) {
+        res.status(400).json({ error: "No valid VEVENT entries found in .ics payload." });
+        return;
+      }
+
+      const topicId =
+        typeof req.body?.topicId === "string" ? req.body.topicId.trim() : "";
+
+      const courses = (await repo.listCourses()) as CourseTreeLike[];
+      const existingEvents = coursesToCalendarEvents(courses);
+      const conflicts = detectConflicts([...existingEvents, ...parsedEvents]);
+
+      if (!topicId) {
+        res.status(200).json({
+          importedCount: 0,
+          events: parsedEvents,
+          conflicts,
+          conflictFree: conflicts.length === 0,
+        });
+        return;
+      }
+
+      const createdAssignments: unknown[] = [];
+      for (const evt of parsedEvents) {
+        const created = await repo.createAssignment(topicId, {
+          title: evt.title.slice(0, 160),
+          description: evt.description,
+          dueAt: evt.end,
+        });
+        if (!created) {
+          res.status(404).json({ error: "Topic not found." });
+          return;
+        }
+        createdAssignments.push(created);
+      }
+
+      res.status(201).json({
+        importedCount: createdAssignments.length,
+        assignments: createdAssignments,
+        events: parsedEvents,
+        conflicts,
+        conflictFree: conflicts.length === 0,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/calendar/conflicts", async (req, res, next) => {
+    try {
+      const courses = (await repo.listCourses()) as CourseTreeLike[];
+      const existingEvents = coursesToCalendarEvents(courses);
+
+      let importedEvents: CalendarEvent[] = [];
+      if (req.body?.icsContent !== undefined) {
+        if (typeof req.body.icsContent !== "string") {
+          res.status(400).json({ error: "icsContent must be a string." });
+          return;
+        }
+        importedEvents = parseIcsCalendar(req.body.icsContent);
+      }
+
+      const allEvents = [...existingEvents, ...importedEvents];
+      const conflicts = detectConflicts(allEvents);
+      res.status(200).json({
+        conflictFree: conflicts.length === 0,
+        conflicts,
+        events: allEvents,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/byok/keys", async (req, res, next) => {
+    try {
+      const userId =
+        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+      const keys = await byokStore.listKeys(userId);
+      res.status(200).json({ keys });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/byok/keys", async (req, res, next) => {
+    try {
+      const userId =
+        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+      const provider = parseByokProvider(req.body?.provider);
+      const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+      const model =
+        typeof req.body?.model === "string" && req.body.model.trim()
+          ? req.body.model.trim()
+          : null;
+
+      if (!provider || apiKey.length < 8) {
+        res.status(400).json({
+          error: "Valid provider (openai | google) and apiKey (min 8 chars) are required.",
+        });
+        return;
+      }
+
+      const key = await byokStore.saveKey(userId, provider, apiKey, model);
+      res.status(201).json({ key });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/byok/keys/:provider", async (req, res, next) => {
+    try {
+      const userId =
+        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+      const provider = parseByokProvider(req.params.provider);
+      if (!provider) {
+        res.status(400).json({ error: "Invalid provider." });
+        return;
+      }
+
+      const deleted = await byokStore.deleteKey(userId, provider);
+      if (!deleted) {
+        res.status(404).json({ error: "Key not found." });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/byok/test", async (req, res) => {
+    const userId =
+      typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+        ? req.headers["x-user-id"].trim()
+        : "default-user";
+    const provider = parseByokProvider(req.body?.provider);
+    if (!provider) {
+      res.status(400).json({ error: "Valid provider (openai | google) is required." });
+      return;
+    }
+
+    let apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
+    let model =
+      typeof req.body?.model === "string" && req.body.model.trim()
+        ? req.body.model.trim()
+        : null;
+
+    if (!apiKey) {
+      const stored = await byokStore.getDecryptedKey(userId, provider);
+      if (!stored) {
+        res.status(404).json({ error: "No stored key found for this provider." });
+        return;
+      }
+      apiKey = stored.apiKey;
+      model = model ?? stored.model;
+    }
+
+    try {
+      const result = await byokPing(provider, apiKey, model);
+      res.status(200).json(result);
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : "Provider ping failed";
+      res.status(502).json({
+        ok: false,
+        provider,
+        error: sanitizeErrorMessage(rawMessage, apiKey),
+      });
+    }
+  });
+
+  app.post("/api/ai/parse-brief", async (req, res, next) => {
+    try {
+      const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      const fileBase64 =
+        typeof req.body?.fileBase64 === "string" ? req.body.fileBase64.trim() : "";
+      if (!text && !fileBase64) {
+        res.status(400).json({ error: "Provide brief text or a file upload." });
+        return;
+      }
+
+      const teamMembers = Array.isArray(req.body?.teamMembers)
+        ? req.body.teamMembers.filter((m: unknown): m is string => typeof m === "string")
+        : [];
+
+      const userId =
+        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const resolved = await resolveByokCredentials(req.headers, userId, byokStore);
+      const generator =
+        deps.aiGenerator ??
+        (resolved.apiKey
+          ? aiGeneratorFactory({
+              provider: resolved.provider,
+              apiKey: resolved.apiKey,
+              model: resolved.model,
+            })
+          : null);
+
+      const result = await parseAndSplitBrief(
+        {
+          text: text || undefined,
+          fileBase64: fileBase64 || undefined,
+          mimeType:
+            typeof req.body?.mimeType === "string" ? req.body.mimeType : undefined,
+          fileName:
+            typeof req.body?.fileName === "string" ? req.body.fileName : undefined,
+          teamMembers,
+        },
+        generator
+      );
+      res.status(200).json({
+        ...result,
+        keySource: result.mode === "ai" ? resolved.keySource : "heuristic",
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/ai/split-workload", (req, res) => {
+    const tasks = Array.isArray(req.body?.tasks)
+      ? (req.body.tasks as RawSprintTask[]).filter(
+          (t) => t && typeof t.title === "string" && typeof t.estimatedHours === "number"
+        )
+      : [];
+    const teamMembers = Array.isArray(req.body?.teamMembers)
+      ? req.body.teamMembers.filter((m: unknown): m is string => typeof m === "string")
+      : [];
+
+    if (tasks.length === 0 || teamMembers.length === 0) {
+      res
+        .status(400)
+        .json({ error: "Both non-empty tasks and teamMembers arrays are required." });
+      return;
+    }
+
+    res.status(200).json(splitWorkloadFairly(tasks, teamMembers));
+  });
+
+  app.post("/api/ai/catch-up", async (req, res, next) => {
+    try {
+      const assignmentTitle =
+        typeof req.body?.assignmentTitle === "string"
+          ? req.body.assignmentTitle.trim()
+          : "";
+      if (!assignmentTitle) {
+        res.status(400).json({ error: "assignmentTitle is required." });
+        return;
+      }
+
+      const docContent =
+        typeof req.body?.docContent === "string" ? req.body.docContent : undefined;
+      const messages = Array.isArray(req.body?.messages)
+        ? req.body.messages.filter(
+            (m: unknown): m is { author: string; text: string; createdAt?: string } =>
+              Boolean(m) &&
+              typeof (m as { author?: unknown }).author === "string" &&
+              typeof (m as { text?: unknown }).text === "string"
+          )
+        : [];
+
+      const userId =
+        typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
+          ? req.headers["x-user-id"].trim()
+          : "default-user";
+
+      const resolved = await resolveByokCredentials(req.headers, userId, byokStore);
+      const generator =
+        deps.aiGenerator ??
+        (resolved.apiKey
+          ? aiGeneratorFactory({
+              provider: resolved.provider,
+              apiKey: resolved.apiKey,
+              model: resolved.model,
+            })
+          : null);
+
+      const summary = await generateCatchUpSummary(
+        { assignmentTitle, docContent, messages },
+        generator
+      );
+      res.status(200).json({
+        ...summary,
+        keySource: summary.mode === "ai" ? resolved.keySource : "heuristic",
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/assignments/:assignmentId/resources", async (req, res, next) => {
+    try {
+      const kindParam = req.query.kind;
+      const kind = kindParam !== undefined ? parseResourceKind(kindParam) : undefined;
+      if (kindParam !== undefined && !kind) {
+        res.status(400).json({ error: "Invalid resource kind filter." });
+        return;
+      }
+      const items = await resourceRepo.listByAssignment(
+        req.params.assignmentId,
+        kind ?? undefined
+      );
+      res.status(200).json(items);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/assignments/:assignmentId/resources", async (req, res, next) => {
+    try {
+      const kind = parseResourceKind(req.body?.kind);
+      const title = parseTrimmedString(req.body?.title, 140);
+      if (!kind || !title) {
+        res
+          .status(400)
+          .json({ error: "Valid kind (CODE | DIAGRAM | LINK) and title are required." });
+        return;
+      }
+
+      const content =
+        typeof req.body?.content === "string" && req.body.content.trim()
+          ? req.body.content
+          : null;
+      const url =
+        typeof req.body?.url === "string" && req.body.url.trim()
+          ? req.body.url.trim()
+          : null;
+      const language =
+        typeof req.body?.language === "string" && req.body.language.trim()
+          ? req.body.language.trim()
+          : null;
+
+      if (kind === "LINK") {
+        if (!url || !isSafeHttpUrl(url)) {
+          res.status(400).json({ error: "LINK resources require a valid http/https URL." });
+          return;
+        }
+      } else if (!content) {
+        res.status(400).json({ error: `${kind} resources require non-empty content.` });
+        return;
+      }
+
+      const created = await resourceRepo.create(req.params.assignmentId, {
+        kind,
+        title,
+        content,
+        url,
+        language,
+      });
+      res.status(201).json(created);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/resources/:resourceId", async (req, res, next) => {
+    try {
+      const deleted = await resourceRepo.delete(req.params.resourceId);
+      if (!deleted) {
+        res.status(404).json({ error: "Resource not found." });
         return;
       }
       res.status(204).end();

@@ -12,10 +12,14 @@
     "db:generate": "prisma generate"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/openai": "^4.0.144",
     "@prisma/client": "^6.8.0",
+    "ai": "^7.1.20",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@types/cors": "^2.8.18",
@@ -23,6 +27,7 @@
     "@types/node": "^22.15.0",
     "@types/supertest": "^6.0.3",
     "prisma": "^6.8.0",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.1.0",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
