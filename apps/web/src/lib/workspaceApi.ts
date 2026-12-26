@@ -2,6 +2,7 @@ import type {
   AssignmentNode,
   AssignmentStatus,
   CourseNode,
+  SprintTaskNode,
   TopicNode,
 } from "./workspaceState.js";
 
@@ -182,27 +183,9 @@ export interface CalendarConflictResponse {
   }>;
 }
 
-export interface CalendarImportResponse extends CalendarConflictResponse {
-  importedCount: number;
-  assignments?: AssignmentNode[];
-}
-
 export function getIcsExportUrl(assignmentId?: string): string {
   if (!assignmentId) return "/api/calendar/export.ics";
   return `/api/calendar/export.ics?assignmentId=${encodeURIComponent(assignmentId)}`;
-}
-
-export function importIcsCalendar(
-  icsContent: string,
-  topicId?: string
-): Promise<CalendarImportResponse> {
-  return requestJson<CalendarImportResponse>("/api/calendar/import", {
-    method: "POST",
-    body: JSON.stringify({
-      icsContent,
-      ...(topicId ? { topicId } : {}),
-    }),
-  });
 }
 
 export function fetchCalendarConflicts(
@@ -211,6 +194,41 @@ export function fetchCalendarConflicts(
   return requestJson<CalendarConflictResponse>("/api/calendar/conflicts", {
     method: "POST",
     body: JSON.stringify(icsContent !== undefined ? { icsContent } : {}),
+  });
+}
+
+export function createSprintTasks(
+  assignmentId: string,
+  tasks: Array<{
+    title: string;
+    assignee?: string;
+    estimatedHours?: number;
+    priority?: "HIGH" | "MEDIUM" | "LOW";
+    completed?: boolean;
+  }>
+): Promise<SprintTaskNode[]> {
+  return requestJson<SprintTaskNode[]>(
+    `/api/assignments/${encodeURIComponent(assignmentId)}/tasks`,
+    {
+      method: "POST",
+      body: JSON.stringify({ tasks }),
+    }
+  );
+}
+
+export function updateSprintTask(
+  taskId: string,
+  patch: Partial<Omit<SprintTaskNode, "id" | "assignmentId">>
+): Promise<SprintTaskNode> {
+  return requestJson<SprintTaskNode>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteSprintTask(taskId: string): Promise<void> {
+  return requestJson<void>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+    method: "DELETE",
   });
 }
 
@@ -332,46 +350,4 @@ export function testByokKey(
       body: JSON.stringify(input),
     }
   );
-}
-
-export interface ResourceDto {
-  id: string;
-  assignmentId: string;
-  kind: "CODE" | "DIAGRAM" | "LINK";
-  title: string;
-  content: string | null;
-  url: string | null;
-  language: string | null;
-  createdAt: string;
-}
-
-export function listResources(assignmentId: string): Promise<ResourceDto[]> {
-  return requestJson<ResourceDto[]>(
-    `/api/assignments/${encodeURIComponent(assignmentId)}/resources`
-  );
-}
-
-export function createResource(
-  assignmentId: string,
-  input: {
-    kind: "CODE" | "DIAGRAM" | "LINK";
-    title: string;
-    content?: string | null;
-    url?: string | null;
-    language?: string | null;
-  }
-): Promise<ResourceDto> {
-  return requestJson<ResourceDto>(
-    `/api/assignments/${encodeURIComponent(assignmentId)}/resources`,
-    {
-      method: "POST",
-      body: JSON.stringify(input),
-    }
-  );
-}
-
-export function deleteResource(resourceId: string): Promise<void> {
-  return requestJson<void>(`/api/resources/${encodeURIComponent(resourceId)}`, {
-    method: "DELETE",
-  });
 }

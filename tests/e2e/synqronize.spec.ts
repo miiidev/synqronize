@@ -62,10 +62,10 @@ async function selectAssignmentInSidebar(
     .filter({ hasText: code })
     .first();
   await courseBtn.waitFor({ state: "visible" });
+  const courseContainer = courseBtn.locator("../..");
 
-  // Ensure course is expanded if assignment isn't visible yet
-  const assignBtn = page
-    .locator("#hierarchy-tree button[data-action='select-assignment']")
+  const assignBtn = courseContainer
+    .locator("button[data-action='select-assignment']")
     .filter({ hasText: assignmentTitle })
     .first();
 
@@ -73,8 +73,8 @@ async function selectAssignmentInSidebar(
     await courseBtn.click();
   }
   if (!(await assignBtn.isVisible())) {
-    const topicBtn = page
-      .locator("#hierarchy-tree button[data-action='toggle-topic']")
+    const topicBtn = courseContainer
+      .locator("button[data-action='toggle-topic']")
       .first();
     if (await topicBtn.isVisible()) {
       await topicBtn.click();
@@ -249,7 +249,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     ).toHaveCount(0);
   });
 
-  test("3. Conflict-free calendar sync, overlapping conflict detection, .ics export & invalid .ics edge case", async ({
+  test("3. Conflict-free calendar sync, overlapping conflict detection & .ics export", async ({
     page,
     request,
   }) => {
@@ -294,38 +294,6 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     const icsBody = await icsRes.text();
     expect(icsBody).toContain("BEGIN:VCALENDAR");
     expect(icsBody).toContain(`Assignment ${code}`);
-
-    // Invalid .ics import edge case
-    await page.locator("button[data-action='import-ics']").click();
-    await page.locator("#ics-text-input").fill("NOT A VALID ICS");
-    await page.locator("#crud-modal-submit").click();
-    await expect(page.locator("#crud-modal-error")).toBeVisible();
-
-    // Valid .ics preview import
-    const validIcs = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "BEGIN:VEVENT",
-      "UID:e2e-ics-1",
-      "DTSTART:20261201T100000Z",
-      "DTEND:20261201T110000Z",
-      "SUMMARY:E2E Review Session",
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n");
-    await page.locator("#ics-text-input").fill(validIcs);
-    await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/calendar/import") &&
-          res.request().method() === "POST"
-      ),
-      page.locator("#crud-modal-submit").click(),
-    ]);
-    await expect(page.locator("#workspace-toast")).toContainText(
-      "Parsed 1 event(s)",
-      { timeout: 15_000 }
-    );
   });
 
   test("4. Real-time collaboration across two simultaneous browser pages (Presence, Live Doc, Canvas, Chat)", async ({
@@ -373,18 +341,29 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
         timeout: 10_000,
       });
 
-      // Canvas draw & clear
+      // Figma Node Canvas sync, add node, SVG export & clear
       await pageA.locator("button[data-tab='canvas']").click();
-      const canvas = pageA.locator("#collab-canvas");
-      await expect(canvas).toBeVisible();
-      const box = await canvas.boundingBox();
-      if (box) {
-        await pageA.mouse.move(box.x + 40, box.y + 40);
-        await pageA.mouse.down();
-        await pageA.mouse.move(box.x + 120, box.y + 90);
-        await pageA.mouse.up();
-      }
+      await pageB.locator("button[data-tab='canvas']").click();
+      await expect(pageA.locator("#figma-canvas-viewport")).toBeVisible();
+
+      await pageA.locator("button[data-action='canvas-load-raft']").click();
+      await expect(pageB.locator("[data-canvas-node]")).toHaveCount(4, {
+        timeout: 10_000,
+      });
+      await expect(pageB.locator("[data-canvas-sticky]")).toHaveCount(1, {
+        timeout: 10_000,
+      });
+
+      await pageA.locator("button[data-action='canvas-add-node']").click();
+      await expect(pageA.locator("[data-canvas-node]")).toHaveCount(5);
+
+      const downloadPromise = pageA.waitForEvent("download");
+      await pageA.locator("button[data-action='canvas-export-svg']").click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toBe("synqronize-canvas.svg");
+
       await pageA.locator("button[data-action='canvas-clear']").click();
+      await expect(pageA.locator("[data-canvas-node]")).toHaveCount(0);
     } finally {
       await contextA.close();
       await contextB.close();
@@ -420,6 +399,36 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await page.locator("button[data-action='rebalance-sprint']").click();
     await expect(page.locator("#workspace-toast")).toContainText(
       "Workload re-balanced"
+    );
+
+    // Save Sprint Tasks to Rubric & verify Neon Postgres persistence
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/tasks") && res.request().method() === "POST"
+      ),
+      page.locator("button[data-action='save-sprint-tasks']").click(),
+    ]);
+    await expect(page.locator("#center-workspace-body")).toContainText(
+      "0 / 3 tasks complete",
+      { timeout: 10_000 }
+    );
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/tasks/") && res.request().method() === "PATCH"
+      ),
+      page.locator("input[data-action='toggle-sprint-task']").first().click(),
+    ]);
+    await expect(page.locator("#center-workspace-body")).toContainText(
+      "1 / 3 tasks complete"
+    );
+
+    await page.reload();
+    await selectAssignmentInSidebar(page, code, `Assignment ${code}`);
+    await expect(page.locator("#center-workspace-body")).toContainText(
+      "1 / 3 tasks complete",
+      { timeout: 10_000 }
     );
 
     // Catch-Up summary
@@ -475,86 +484,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     );
   });
 
-  test("7. Resource Hub CRUD, filtering, and unsafe javascript: URL rejection", async ({
-    page,
-    request,
-  }) => {
-    const code = uniqueCode();
-    createdPrefixes.push(code);
-    const { assignmentId } = await createCourseHierarchyViaApi(request, code);
-
-    const unsafeRes = await request.post(
-      `/api/assignments/${assignmentId}/resources`,
-      {
-        data: { kind: "LINK", title: "Bad", url: "javascript:alert(1)" },
-      }
-    );
-    expect(unsafeRes.status()).toBe(400);
-
-    await page.goto("/");
-    await selectAssignmentInSidebar(page, code, `Assignment ${code}`);
-    await page.locator("button[data-tab='resources']").click();
-
-    // Add CODE resource
-    await page
-      .locator("#resource-create-form select[name='kind']")
-      .selectOption("CODE");
-    await page
-      .locator("#resource-create-form input[name='title']")
-      .fill("Vote Helper");
-    await page
-      .locator("#resource-create-form input[name='language']")
-      .fill("typescript");
-    await page
-      .locator("#resource-create-form textarea[name='content']")
-      .fill("export const vote = () => true;");
-    await page
-      .locator("#resource-create-form button[type='submit']")
-      .click();
-    await expect(page.locator("#center-workspace-body")).toContainText(
-      "Vote Helper"
-    );
-
-    // Add LINK resource
-    await page
-      .locator("#resource-create-form select[name='kind']")
-      .selectOption("LINK");
-    await page
-      .locator("#resource-create-form input[name='title']")
-      .fill("Raft Paper");
-    await page
-      .locator("#resource-create-form input[name='url']")
-      .fill("https://raft.github.io");
-    await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes("/resources") && res.request().method() === "POST"
-      ),
-      page.locator("#resource-create-form button[type='submit']").click(),
-    ]);
-    await expect(page.locator("#center-workspace-body")).toContainText(
-      "Raft Paper"
-    );
-
-    // Filter by CODE
-    await page
-      .locator("button[data-action='resource-filter'][data-kind='CODE']")
-      .click();
-    await expect(page.locator("#center-workspace-body")).toContainText(
-      "Vote Helper"
-    );
-    await expect(page.locator("#center-workspace-body")).not.toContainText(
-      "Raft Paper"
-    );
-
-    // Delete CODE resource
-    await page.locator("button[data-action='delete-resource']").first().click();
-    await expect(page.locator("#workspace-toast")).toContainText(
-      "Resource deleted"
-    );
-  });
-
-  test("8. Mobile responsive navigation (390x844) and offline resilience banner", async ({
+  test("7. Mobile responsive navigation (390x844) and offline resilience banner", async ({
     page,
     context,
   }) => {

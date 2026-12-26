@@ -1,6 +1,6 @@
 import { io, type Socket } from "socket.io-client";
+import type { CanvasBoardState } from "./canvasBoard.js";
 import type {
-  CanvasStroke,
   ChatMessage,
   CollabDocState,
   PresenceMember,
@@ -19,8 +19,7 @@ export interface RealtimeHandlers {
     y: number;
   }) => void;
   onDocSync?: (doc: CollabDocState) => void;
-  onCanvasStroke?: (stroke: CanvasStroke) => void;
-  onCanvasClear?: () => void;
+  onCanvasSync?: (canvas: CanvasBoardState) => void;
   onChatMessage?: (message: ChatMessage) => void;
 }
 
@@ -93,19 +92,13 @@ export class RealtimeClient {
     });
 
     this.socket.on(
-      "canvas:stroke",
-      (payload: { roomId: string; stroke: CanvasStroke }) => {
+      "canvas:sync",
+      (payload: { roomId: string; canvas: CanvasBoardState }) => {
         if (payload.roomId === this.activeRoomId) {
-          handlers.onCanvasStroke?.(payload.stroke);
+          handlers.onCanvasSync?.(payload.canvas);
         }
       }
     );
-
-    this.socket.on("canvas:clear", (payload: { roomId: string }) => {
-      if (payload.roomId === this.activeRoomId) {
-        handlers.onCanvasClear?.();
-      }
-    });
 
     this.socket.on(
       "chat:message",
@@ -140,17 +133,12 @@ export class RealtimeClient {
     });
   }
 
-  sendStroke(stroke: CanvasStroke): void {
+  sendCanvasUpdate(canvas: CanvasBoardState): void {
     if (!this.activeRoomId) return;
-    this.socket.emit("canvas:stroke", {
+    this.socket.emit("canvas:update", {
       roomId: this.activeRoomId,
-      stroke,
+      canvas,
     });
-  }
-
-  clearCanvas(): void {
-    if (!this.activeRoomId) return;
-    this.socket.emit("canvas:clear", { roomId: this.activeRoomId });
   }
 
   sendCursor(x: number, y: number): void {

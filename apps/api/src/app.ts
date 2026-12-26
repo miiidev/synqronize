@@ -13,6 +13,7 @@ import {
 } from "./lib/aiPipeline.js";
 import {
   createInMemoryByokStore,
+  createPrismaByokStore,
   defaultByokPing,
   parseByokProvider,
   resolveByokCredentials,
@@ -35,23 +36,18 @@ import {
   ASSIGNMENT_STATUSES,
   createPrismaHierarchyRepo,
   type AssignmentStatus,
+  type CreateSprintTaskInput,
   type HierarchyRepository,
   type UpdateAssignmentInput,
   type UpdateCourseInput,
+  type UpdateSprintTaskInput,
   type UpdateTopicInput,
 } from "./lib/hierarchyRepo.js";
 import { checkDbConnection, prisma } from "./lib/prisma.js";
-import {
-  createInMemoryResourceRepo,
-  isSafeHttpUrl,
-  parseResourceKind,
-  type ResourceRepository,
-} from "./lib/resourceRepo.js";
 
 export interface AppDeps {
   checkDb?: () => Promise<boolean>;
   repo?: HierarchyRepository;
-  resourceRepo?: ResourceRepository;
   aiGenerator?: AiGenerator;
   aiGeneratorFactory?: (options: {
     provider?: ByokProvider;
@@ -104,8 +100,11 @@ export function createApp(deps: AppDeps = {}): Express {
   const app = express();
   const checkDb = deps.checkDb ?? checkDbConnection;
   const repo = deps.repo ?? createPrismaHierarchyRepo(prisma);
-  const resourceRepo = deps.resourceRepo ?? createInMemoryResourceRepo();
-  const byokStore = deps.byokStore ?? createInMemoryByokStore();
+  const byokStore =
+    deps.byokStore ??
+    (process.env.DATABASE_URL
+      ? createPrismaByokStore(prisma)
+      : createInMemoryByokStore());
   const byokPing = deps.byokPing ?? defaultByokPing;
   const aiGeneratorFactory = deps.aiGeneratorFactory ?? createVercelAiGenerator;
 
@@ -468,6 +467,134 @@ export function createApp(deps: AppDeps = {}): Express {
     }
   });
 
+  app.post("/api/assignments/:assignmentId/tasks", async (req, res, next) => {
+    try {
+      const rawList = Array.isArray(req.body?.tasks)
+        ? req.body.tasks
+        : req.body?.title
+          ? [req.body]
+          : [];
+
+      const tasks: CreateSprintTaskInput[] = [];
+      for (const item of rawList) {
+        const title = parseTrimmedString(item?.title, 160);
+        if (!title) {
+          res.status(400).json({ error: "Each task requires a non-empty title (1-160)." });
+          return;
+        }
+        tasks.push({
+          title,
+          assignee:
+            typeof item?.assignee === "string" && item.assignee.trim()
+              ? item.assignee.trim().slice(0, 64)
+              : "Unassigned",
+          estimatedHours:
+            typeof item?.estimatedHours === "number" &&
+            Number.isFinite(item.estimatedHours) &&
+            item.estimatedHours >= 0.5
+              ? item.estimatedHours
+              : 2,
+          priority:
+            typeof item?.priority === "string" &&
+            ["HIGH", "MEDIUM", "LOW"].includes(item.priority)
+              ? item.priority
+              : "MEDIUM",
+          completed: typeof item?.completed === "boolean" ? item.completed : false,
+        });
+      }
+
+      if (tasks.length === 0) {
+        res.status(400).json({ error: "At least one task is required." });
+        return;
+      }
+
+      const created = await repo.createSprintTasks(req.params.assignmentId, tasks);
+      if (!created) {
+        res.status(404).json({ error: "Assignment not found." });
+        return;
+      }
+      res.status(201).json(created);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch("/api/tasks/:taskId", async (req, res, next) => {
+    try {
+      const update: UpdateSprintTaskInput = {};
+      if (req.body?.title !== undefined) {
+        const title = parseTrimmedString(req.body.title, 160);
+        if (!title) {
+          res.status(400).json({ error: "Task title must be 1-160 characters." });
+          return;
+        }
+        update.title = title;
+      }
+      if (req.body?.assignee !== undefined) {
+        if (typeof req.body.assignee !== "string" || !req.body.assignee.trim()) {
+          res.status(400).json({ error: "Task assignee must be a non-empty string." });
+          return;
+        }
+        update.assignee = req.body.assignee.trim().slice(0, 64);
+      }
+      if (req.body?.estimatedHours !== undefined) {
+        if (
+          typeof req.body.estimatedHours !== "number" ||
+          !Number.isFinite(req.body.estimatedHours) ||
+          req.body.estimatedHours < 0.5
+        ) {
+          res.status(400).json({ error: "estimatedHours must be >= 0.5." });
+          return;
+        }
+        update.estimatedHours = req.body.estimatedHours;
+      }
+      if (req.body?.priority !== undefined) {
+        if (
+          typeof req.body.priority !== "string" ||
+          !["HIGH", "MEDIUM", "LOW"].includes(req.body.priority)
+        ) {
+          res.status(400).json({ error: "priority must be HIGH, MEDIUM, or LOW." });
+          return;
+        }
+        update.priority = req.body.priority;
+      }
+      if (req.body?.completed !== undefined) {
+        if (typeof req.body.completed !== "boolean") {
+          res.status(400).json({ error: "completed must be a boolean." });
+          return;
+        }
+        update.completed = req.body.completed;
+      }
+
+      if (Object.keys(update).length === 0) {
+        res.status(400).json({ error: "At least one task field is required." });
+        return;
+      }
+
+      const updated = await repo.updateSprintTask(req.params.taskId, update);
+      if (!updated) {
+        res.status(404).json({ error: "Task not found." });
+        return;
+      }
+      res.status(200).json(updated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete("/api/tasks/:taskId", async (req, res, next) => {
+    try {
+      const deleted = await repo.deleteSprintTask(req.params.taskId);
+      if (!deleted) {
+        res.status(404).json({ error: "Task not found." });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.get("/api/calendar/export.ics", async (req, res, next) => {
     try {
       const assignmentId =
@@ -494,59 +621,6 @@ export function createApp(deps: AppDeps = {}): Express {
         'attachment; filename="synqronize-schedule.ics"'
       );
       res.status(200).send(ics);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post("/api/calendar/import", async (req, res, next) => {
-    try {
-      const icsContent =
-        typeof req.body?.icsContent === "string" ? req.body.icsContent : "";
-      const parsedEvents = parseIcsCalendar(icsContent);
-      if (parsedEvents.length === 0) {
-        res.status(400).json({ error: "No valid VEVENT entries found in .ics payload." });
-        return;
-      }
-
-      const topicId =
-        typeof req.body?.topicId === "string" ? req.body.topicId.trim() : "";
-
-      const courses = (await repo.listCourses()) as CourseTreeLike[];
-      const existingEvents = coursesToCalendarEvents(courses);
-      const conflicts = detectConflicts([...existingEvents, ...parsedEvents]);
-
-      if (!topicId) {
-        res.status(200).json({
-          importedCount: 0,
-          events: parsedEvents,
-          conflicts,
-          conflictFree: conflicts.length === 0,
-        });
-        return;
-      }
-
-      const createdAssignments: unknown[] = [];
-      for (const evt of parsedEvents) {
-        const created = await repo.createAssignment(topicId, {
-          title: evt.title.slice(0, 160),
-          description: evt.description,
-          dueAt: evt.end,
-        });
-        if (!created) {
-          res.status(404).json({ error: "Topic not found." });
-          return;
-        }
-        createdAssignments.push(created);
-      }
-
-      res.status(201).json({
-        importedCount: createdAssignments.length,
-        assignments: createdAssignments,
-        events: parsedEvents,
-        conflicts,
-        conflictFree: conflicts.length === 0,
-      });
     } catch (err) {
       next(err);
     }
@@ -798,84 +872,6 @@ export function createApp(deps: AppDeps = {}): Express {
         ...summary,
         keySource: summary.mode === "ai" ? resolved.keySource : "heuristic",
       });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.get("/api/assignments/:assignmentId/resources", async (req, res, next) => {
-    try {
-      const kindParam = req.query.kind;
-      const kind = kindParam !== undefined ? parseResourceKind(kindParam) : undefined;
-      if (kindParam !== undefined && !kind) {
-        res.status(400).json({ error: "Invalid resource kind filter." });
-        return;
-      }
-      const items = await resourceRepo.listByAssignment(
-        req.params.assignmentId,
-        kind ?? undefined
-      );
-      res.status(200).json(items);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.post("/api/assignments/:assignmentId/resources", async (req, res, next) => {
-    try {
-      const kind = parseResourceKind(req.body?.kind);
-      const title = parseTrimmedString(req.body?.title, 140);
-      if (!kind || !title) {
-        res
-          .status(400)
-          .json({ error: "Valid kind (CODE | DIAGRAM | LINK) and title are required." });
-        return;
-      }
-
-      const content =
-        typeof req.body?.content === "string" && req.body.content.trim()
-          ? req.body.content
-          : null;
-      const url =
-        typeof req.body?.url === "string" && req.body.url.trim()
-          ? req.body.url.trim()
-          : null;
-      const language =
-        typeof req.body?.language === "string" && req.body.language.trim()
-          ? req.body.language.trim()
-          : null;
-
-      if (kind === "LINK") {
-        if (!url || !isSafeHttpUrl(url)) {
-          res.status(400).json({ error: "LINK resources require a valid http/https URL." });
-          return;
-        }
-      } else if (!content) {
-        res.status(400).json({ error: `${kind} resources require non-empty content.` });
-        return;
-      }
-
-      const created = await resourceRepo.create(req.params.assignmentId, {
-        kind,
-        title,
-        content,
-        url,
-        language,
-      });
-      res.status(201).json(created);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.delete("/api/resources/:resourceId", async (req, res, next) => {
-    try {
-      const deleted = await resourceRepo.delete(req.params.resourceId);
-      if (!deleted) {
-        res.status(404).json({ error: "Resource not found." });
-        return;
-      }
-      res.status(204).end();
     } catch (err) {
       next(err);
     }

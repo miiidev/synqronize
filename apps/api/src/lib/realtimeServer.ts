@@ -1,5 +1,6 @@
 import type http from "node:http";
 import crypto from "node:crypto";
+import type { PrismaClient } from "@prisma/client";
 import { Server as SocketIOServer } from "socket.io";
 
 export interface PresenceMember {
@@ -17,12 +18,37 @@ export interface CollabDocState {
   updatedBy: string;
 }
 
-export interface CanvasStroke {
+export type CanvasNodeBadge = "LEADER" | "SYNCED" | "WARN" | "INFO";
+
+export interface CanvasNode {
   id: string;
-  points: Array<{ x: number; y: number }>;
-  color: string;
-  width: number;
-  author: string;
+  title: string;
+  badge: CanvasNodeBadge;
+  line1: string;
+  line2: string;
+  x: number;
+  y: number;
+}
+
+export interface CanvasEdge {
+  id: string;
+  fromId: string;
+  toId: string;
+  label: string;
+}
+
+export interface CanvasSticky {
+  id: string;
+  text: string;
+  isAi?: boolean;
+  x: number;
+  y: number;
+}
+
+export interface CanvasBoardState {
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+  stickies: CanvasSticky[];
 }
 
 export interface ChatMessage {
@@ -37,19 +63,33 @@ export interface RoomSnapshot {
   roomId: string;
   presence: PresenceMember[];
   doc: CollabDocState;
-  strokes: CanvasStroke[];
+  canvas: CanvasBoardState;
   chat: ChatMessage[];
+}
+
+export interface CollabPersistence {
+  loadRoom(roomId: string): Promise<{
+    doc: CollabDocState;
+    canvas: CanvasBoardState;
+    chat: ChatMessage[];
+  } | null>;
+  saveDoc(roomId: string, doc: CollabDocState): Promise<void>;
+  saveCanvas(roomId: string, canvas: CanvasBoardState): Promise<void>;
+  saveChatMessage(roomId: string, message: ChatMessage): Promise<void>;
 }
 
 export type PubSubMessage =
   | { originInstanceId: string; type: "doc:sync"; roomId: string; doc: CollabDocState }
-  | { originInstanceId: string; type: "canvas:stroke"; roomId: string; stroke: CanvasStroke }
-  | { originInstanceId: string; type: "canvas:clear"; roomId: string }
+  | { originInstanceId: string; type: "canvas:sync"; roomId: string; canvas: CanvasBoardState }
   | { originInstanceId: string; type: "chat:message"; roomId: string; message: ChatMessage };
 
 export interface RealtimePubSub {
   publish(message: PubSubMessage): void;
   subscribe(listener: (message: PubSubMessage) => void): () => void;
+}
+
+export function createEmptyCanvasBoard(): CanvasBoardState {
+  return { nodes: [], edges: [], stickies: [] };
 }
 
 export function createInMemoryPubSub(): RealtimePubSub {
@@ -69,14 +109,135 @@ export function createInMemoryPubSub(): RealtimePubSub {
   };
 }
 
+function parseCanvasJson(raw: string): CanvasBoardState {
+  try {
+    const parsed = JSON.parse(raw) as Partial<CanvasBoardState>;
+    return {
+      nodes: Array.isArray(parsed.nodes) ? parsed.nodes : [],
+      edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+      stickies: Array.isArray(parsed.stickies) ? parsed.stickies : [],
+    };
+  } catch {
+    return createEmptyCanvasBoard();
+  }
+}
+
+export function createPrismaCollabPersistence(prisma: PrismaClient): CollabPersistence {
+  return {
+    async loadRoom(roomId) {
+      try {
+        const [collab, chatRows] = await Promise.all([
+          prisma.assignmentCollab.findUnique({ where: { assignmentId: roomId } }),
+          prisma.chatMessage.findMany({
+            where: { assignmentId: roomId },
+            orderBy: { createdAt: "asc" },
+            take: 100,
+          }),
+        ]);
+        if (!collab && chatRows.length === 0) return null;
+        return {
+          doc: {
+            content: collab?.docContent ?? "",
+            version: collab?.docVersion ?? 0,
+            updatedAt: (collab?.updatedAt ?? new Date()).toISOString(),
+            updatedBy: collab?.docUpdatedBy ?? "System",
+          },
+          canvas: collab ? parseCanvasJson(collab.canvasJson) : createEmptyCanvasBoard(),
+          chat: chatRows.map((m) => ({
+            id: m.id,
+            author: m.author,
+            initials: m.initials,
+            text: m.text,
+            createdAt: m.createdAt.toISOString(),
+          })),
+        };
+      } catch {
+        return null;
+      }
+    },
+
+    async saveDoc(roomId, doc) {
+      try {
+        const exists = await prisma.assignment.findUnique({
+          where: { id: roomId },
+          select: { id: true },
+        });
+        if (!exists) return;
+        await prisma.assignmentCollab.upsert({
+          where: { assignmentId: roomId },
+          create: {
+            assignmentId: roomId,
+            docContent: doc.content,
+            docVersion: doc.version,
+            docUpdatedBy: doc.updatedBy,
+          },
+          update: {
+            docContent: doc.content,
+            docVersion: doc.version,
+            docUpdatedBy: doc.updatedBy,
+          },
+        });
+      } catch {
+        // Ignore persistence errors for ephemeral rooms
+      }
+    },
+
+    async saveCanvas(roomId, canvas) {
+      try {
+        const exists = await prisma.assignment.findUnique({
+          where: { id: roomId },
+          select: { id: true },
+        });
+        if (!exists) return;
+        const canvasJson = JSON.stringify(canvas);
+        await prisma.assignmentCollab.upsert({
+          where: { assignmentId: roomId },
+          create: {
+            assignmentId: roomId,
+            canvasJson,
+          },
+          update: {
+            canvasJson,
+          },
+        });
+      } catch {
+        // Ignore persistence errors for ephemeral rooms
+      }
+    },
+
+    async saveChatMessage(roomId, message) {
+      try {
+        const exists = await prisma.assignment.findUnique({
+          where: { id: roomId },
+          select: { id: true },
+        });
+        if (!exists) return;
+        await prisma.chatMessage.create({
+          data: {
+            id: message.id,
+            assignmentId: roomId,
+            author: message.author,
+            initials: message.initials,
+            text: message.text,
+            createdAt: new Date(message.createdAt),
+          },
+        });
+      } catch {
+        // Ignore persistence errors for ephemeral rooms
+      }
+    },
+  };
+}
+
 const PEER_COLORS = ["#4338ca", "#059669", "#d97706", "#dc2626", "#7c3aed", "#0284c7"];
 const MAX_CHAT_HISTORY = 100;
 
 interface InternalRoomState {
   presence: Map<string, PresenceMember>;
   doc: CollabDocState;
-  strokes: CanvasStroke[];
+  canvas: CanvasBoardState;
   chat: ChatMessage[];
+  loadedFromDb: boolean;
 }
 
 export interface RealtimeServerHandle {
@@ -87,10 +248,15 @@ export interface RealtimeServerHandle {
 
 export function attachRealtimeServer(
   httpServer: http.Server,
-  options: { pubSub?: RealtimePubSub; instanceId?: string } = {}
+  options: {
+    pubSub?: RealtimePubSub;
+    instanceId?: string;
+    persistence?: CollabPersistence;
+  } = {}
 ): RealtimeServerHandle {
   const instanceId = options.instanceId ?? crypto.randomUUID();
   const pubSub = options.pubSub ?? createInMemoryPubSub();
+  const persistence = options.persistence;
   const io = new SocketIOServer(httpServer, {
     cors: { origin: "*" },
   });
@@ -109,8 +275,9 @@ export function attachRealtimeServer(
           updatedAt: new Date().toISOString(),
           updatedBy: "System",
         },
-        strokes: [],
+        canvas: createEmptyCanvasBoard(),
         chat: [],
+        loadedFromDb: false,
       };
       rooms.set(roomId, room);
     }
@@ -123,7 +290,7 @@ export function attachRealtimeServer(
       roomId,
       presence: Array.from(room.presence.values()),
       doc: room.doc,
-      strokes: room.strokes,
+      canvas: room.canvas,
       chat: room.chat,
     };
   }
@@ -147,15 +314,12 @@ export function attachRealtimeServer(
     if (msg.type === "doc:sync") {
       room.doc = msg.doc;
       io.to(msg.roomId).emit("doc:sync", { roomId: msg.roomId, doc: msg.doc });
-    } else if (msg.type === "canvas:stroke") {
-      room.strokes.push(msg.stroke);
-      io.to(msg.roomId).emit("canvas:stroke", {
+    } else if (msg.type === "canvas:sync") {
+      room.canvas = msg.canvas;
+      io.to(msg.roomId).emit("canvas:sync", {
         roomId: msg.roomId,
-        stroke: msg.stroke,
+        canvas: msg.canvas,
       });
-    } else if (msg.type === "canvas:clear") {
-      room.strokes = [];
-      io.to(msg.roomId).emit("canvas:clear", { roomId: msg.roomId });
     } else if (msg.type === "chat:message") {
       room.chat.push(msg.message);
       if (room.chat.length > MAX_CHAT_HISTORY) {
@@ -173,11 +337,31 @@ export function attachRealtimeServer(
 
     socket.on(
       "room:join",
-      (payload: { roomId?: string; userName?: string; initials?: string }) => {
+      async (payload: { roomId?: string; userName?: string; initials?: string }) => {
         const roomId = typeof payload?.roomId === "string" ? payload.roomId.trim() : "";
         if (!roomId) return;
 
         const room = getOrCreateRoom(roomId);
+        if (!room.loadedFromDb && persistence) {
+          room.loadedFromDb = true;
+          const persisted = await persistence.loadRoom(roomId);
+          if (persisted) {
+            if (room.doc.version === 0 && persisted.doc.version > 0) {
+              room.doc = persisted.doc;
+            }
+            if (
+              room.canvas.nodes.length === 0 &&
+              room.canvas.stickies.length === 0 &&
+              (persisted.canvas.nodes.length > 0 || persisted.canvas.stickies.length > 0)
+            ) {
+              room.canvas = persisted.canvas;
+            }
+            if (room.chat.length === 0 && persisted.chat.length > 0) {
+              room.chat = persisted.chat;
+            }
+          }
+        }
+
         const userName =
           typeof payload?.userName === "string" && payload.userName.trim()
             ? payload.userName.trim()
@@ -247,37 +431,33 @@ export function attachRealtimeServer(
               : "Teammate",
         };
         room.doc = doc;
+        void persistence?.saveDoc(roomId, doc);
 
         socket.to(roomId).emit("doc:sync", { roomId, doc });
         pubSub.publish({ originInstanceId: instanceId, type: "doc:sync", roomId, doc });
       }
     );
 
-    socket.on("canvas:stroke", (payload: { roomId?: string; stroke?: CanvasStroke }) => {
+    socket.on("canvas:update", (payload: { roomId?: string; canvas?: CanvasBoardState }) => {
       const roomId = typeof payload?.roomId === "string" ? payload.roomId.trim() : "";
-      if (!roomId || !payload?.stroke || !Array.isArray(payload.stroke.points)) return;
+      if (!roomId || !payload?.canvas || !Array.isArray(payload.canvas.nodes)) return;
 
       const room = getOrCreateRoom(roomId);
-      room.strokes.push(payload.stroke);
+      const canvas: CanvasBoardState = {
+        nodes: payload.canvas.nodes,
+        edges: Array.isArray(payload.canvas.edges) ? payload.canvas.edges : [],
+        stickies: Array.isArray(payload.canvas.stickies) ? payload.canvas.stickies : [],
+      };
+      room.canvas = canvas;
+      void persistence?.saveCanvas(roomId, canvas);
 
-      socket.to(roomId).emit("canvas:stroke", { roomId, stroke: payload.stroke });
+      socket.to(roomId).emit("canvas:sync", { roomId, canvas });
       pubSub.publish({
         originInstanceId: instanceId,
-        type: "canvas:stroke",
+        type: "canvas:sync",
         roomId,
-        stroke: payload.stroke,
+        canvas,
       });
-    });
-
-    socket.on("canvas:clear", (payload: { roomId?: string }) => {
-      const roomId = typeof payload?.roomId === "string" ? payload.roomId.trim() : "";
-      if (!roomId) return;
-
-      const room = getOrCreateRoom(roomId);
-      room.strokes = [];
-
-      io.to(roomId).emit("canvas:clear", { roomId });
-      pubSub.publish({ originInstanceId: instanceId, type: "canvas:clear", roomId });
     });
 
     socket.on(
@@ -309,6 +489,7 @@ export function attachRealtimeServer(
         if (room.chat.length > MAX_CHAT_HISTORY) {
           room.chat = room.chat.slice(-MAX_CHAT_HISTORY);
         }
+        void persistence?.saveChatMessage(roomId, message);
 
         io.to(roomId).emit("chat:message", { roomId, message });
         pubSub.publish({

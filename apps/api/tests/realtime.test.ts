@@ -6,9 +6,10 @@ import { createApp } from "../src/app.js";
 import {
   attachRealtimeServer,
   createInMemoryPubSub,
-  type CanvasStroke,
+  type CanvasBoardState,
   type ChatMessage,
   type CollabDocState,
+  type CollabPersistence,
   type PresenceMember,
   type RoomSnapshot,
 } from "../src/lib/realtimeServer.js";
@@ -25,10 +26,18 @@ function waitForEvent<T>(socket: Socket, event: string, timeoutMs = 3000): Promi
   });
 }
 
-async function startTestServer(pubSub = createInMemoryPubSub(), instanceId?: string) {
+async function startTestServer(
+  pubSub = createInMemoryPubSub(),
+  instanceId?: string,
+  persistence?: CollabPersistence
+) {
   const app = createApp({ checkDb: async () => true });
   const httpServer = http.createServer(app);
-  const realtime = attachRealtimeServer(httpServer, { pubSub, instanceId });
+  const realtime = attachRealtimeServer(httpServer, {
+    pubSub,
+    instanceId,
+    persistence,
+  });
 
   await new Promise<void>((resolve) => {
     httpServer.listen(0, "127.0.0.1", () => resolve());
@@ -92,8 +101,27 @@ describe("Socket.io Realtime Collaboration Server", () => {
     expect(presenceAfterLeave.members[0].userName).toBe("Syahmi");
   });
 
-  it("synchronizes Live Doc edits, Canvas strokes/clear, Chat messages, and Cursors", async () => {
-    const server = await startTestServer();
+  it("synchronizes Live Doc edits, structured Figma Canvas boards, Chat messages, and Cursors", async () => {
+    const savedDocs: string[] = [];
+    const savedBoards: number[] = [];
+    const savedChats: string[] = [];
+
+    const persistence: CollabPersistence = {
+      async loadRoom() {
+        return null;
+      },
+      async saveDoc(_roomId, doc) {
+        savedDocs.push(doc.content);
+      },
+      async saveCanvas(_roomId, canvas) {
+        savedBoards.push(canvas.nodes.length);
+      },
+      async saveChatMessage(_roomId, msg) {
+        savedChats.push(msg.text);
+      },
+    };
+
+    const server = await startTestServer(undefined, undefined, persistence);
     cleanups.push(server.close);
 
     const c1 = createClient(server.url, { transports: ["websocket"] });
@@ -118,24 +146,33 @@ describe("Socket.io Realtime Collaboration Server", () => {
     const docSync = await docSyncPromise;
     expect(docSync.doc.version).toBe(1);
     expect(docSync.doc.content).toContain("RequestVote RPC");
+    expect(savedDocs).toHaveLength(1);
 
-    const stroke: CanvasStroke = {
-      id: "stroke-1",
-      points: [
-        { x: 0.1, y: 0.2 },
-        { x: 0.5, y: 0.6 },
+    const board: CanvasBoardState = {
+      nodes: [
+        {
+          id: "n1",
+          title: "Node 1 · Leader",
+          badge: "LEADER",
+          line1: "Term 4 · Heartbeat 50ms",
+          line2: "Commit idx: 14",
+          x: 120,
+          y: 80,
+        },
       ],
-      color: "#4338ca",
-      width: 3,
-      author: "Syahmi",
+      edges: [],
+      stickies: [{ id: "st1", text: "Check split-brain recovery", isAi: true, x: 400, y: 120 }],
     };
-    const strokePromise = waitForEvent<{ roomId: string; stroke: CanvasStroke }>(
+
+    const canvasPromise = waitForEvent<{ roomId: string; canvas: CanvasBoardState }>(
       c2,
-      "canvas:stroke"
+      "canvas:sync"
     );
-    c1.emit("canvas:stroke", { roomId: "assign-2", stroke });
-    const receivedStroke = await strokePromise;
-    expect(receivedStroke.stroke.id).toBe("stroke-1");
+    c1.emit("canvas:update", { roomId: "assign-2", canvas: board });
+    const receivedCanvas = await canvasPromise;
+    expect(receivedCanvas.canvas.nodes).toHaveLength(1);
+    expect(receivedCanvas.canvas.stickies).toHaveLength(1);
+    expect(savedBoards).toEqual([1]);
 
     const chatPromise = waitForEvent<{ roomId: string; message: ChatMessage }>(
       c2,
@@ -149,6 +186,7 @@ describe("Socket.io Realtime Collaboration Server", () => {
     });
     const receivedChat = await chatPromise;
     expect(receivedChat.message.text).toBe("Pushed Raft diagram!");
+    expect(savedChats).toEqual(["Pushed Raft diagram!"]);
 
     const cursorPromise = waitForEvent<{ roomId: string; x: number; y: number }>(
       c2,
@@ -158,11 +196,6 @@ describe("Socket.io Realtime Collaboration Server", () => {
     const cursor = await cursorPromise;
     expect(cursor.x).toBe(0.42);
     expect(cursor.y).toBe(0.77);
-
-    const clearPromise = waitForEvent<{ roomId: string }>(c2, "canvas:clear");
-    c1.emit("canvas:clear", { roomId: "assign-2" });
-    await clearPromise;
-    expect(server.realtime.getRoomSnapshot("assign-2").strokes).toEqual([]);
   });
 
   it("synchronizes room updates across two server instances via Pub/Sub bus", async () => {

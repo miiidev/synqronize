@@ -13,22 +13,27 @@ import {
   detectAssignmentConflicts,
 } from "../lib/calendarLinks.js";
 import {
+  addEdge,
+  addNode,
+  addSticky,
+  createEmptyBoard,
+  createRaftSampleBoard,
+  exportBoardToSvg,
+  moveNode,
+  moveSticky,
+  removeNode,
+  removeSticky,
+  type CanvasBoardState,
+} from "../lib/canvasBoard.js";
+import {
   appendChatMessage,
-  appendStroke,
   applyDocSync,
   formatPresenceLabel,
-  type CanvasStroke,
   type ChatMessage,
   type CollabDocState,
   type PresenceMember,
 } from "../lib/collabState.js";
 import { RealtimeClient } from "../lib/realtimeClient.js";
-import {
-  filterResources,
-  isSafeExternalUrl,
-  type ResourceFilterKind,
-  type ResourceKind,
-} from "../lib/resourceView.js";
 import {
   computeWorkloadPercentages,
   parseTeamMembersInput,
@@ -36,19 +41,17 @@ import {
 import {
   createAssignment,
   createCourse,
-  createResource,
+  createSprintTasks,
   createTopic,
   deleteAssignment,
   deleteCourse,
-  deleteResource,
+  deleteSprintTask,
   deleteTopic,
   fetchCatchUpSummary,
   fetchCourses,
   fetchHealth,
   getIcsExportUrl,
-  importIcsCalendar,
   listByokKeys,
-  listResources,
   parseAssignmentBrief,
   rebalanceWorkload,
   revokeServerByokKey,
@@ -57,9 +60,9 @@ import {
   testByokKey,
   updateAssignment,
   updateCourse,
+  updateSprintTask,
   updateTopic,
   type ParsedBriefDto,
-  type ResourceDto,
 } from "../lib/workspaceApi.js";
 import {
   computeGridTemplate,
@@ -91,7 +94,6 @@ type ModalMode =
   | { kind: "edit-topic"; topic: TopicNode }
   | { kind: "create-assignment"; topicId: string }
   | { kind: "edit-assignment"; assignment: AssignmentNode }
-  | { kind: "import-ics" }
   | { kind: "byok-settings" }
   | { kind: "confirm-delete"; entityType: "course" | "topic" | "assignment"; id: string; label: string };
 
@@ -219,34 +221,14 @@ export function initWorkspace(): void {
     updatedAt: new Date().toISOString(),
     updatedBy: "System",
   };
-  let canvasStrokes: CanvasStroke[] = [];
+  let canvasBoard: CanvasBoardState = createEmptyBoard();
   let chatMessages: ChatMessage[] = [];
-  let activeStrokeColor = "#4338ca";
-  let activeStrokeWidth = 3;
+  let canvasTool: "select" | "connect" = "select";
+  let connectSourceId: string | null = null;
+  let canvasZoom = 1;
   let parsedBrief: ParsedBriefDto | null = null;
   let teamMembersRaw = "Syahmi, Aina, Faris";
   let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
-  let assignmentResources: ResourceDto[] = [];
-  let resourceFilter: ResourceFilterKind = "ALL";
-  let resourceQuery = "";
-  let loadedResourceAssignmentId: string | null = null;
-
-  async function refreshResources(assignmentId: string | null): Promise<void> {
-    if (!assignmentId) {
-      assignmentResources = [];
-      loadedResourceAssignmentId = null;
-      return;
-    }
-    try {
-      assignmentResources = await listResources(assignmentId);
-      loadedResourceAssignmentId = assignmentId;
-      if (state.activeTab === "resources") {
-        renderCenterWorkspace();
-      }
-    } catch {
-      // keep existing list if offline
-    }
-  }
 
   function renderByokBadge(): void {
     const badge = document.getElementById("byok-status-badge");
@@ -302,38 +284,19 @@ export function initWorkspace(): void {
     listEl.scrollTop = listEl.scrollHeight;
   }
 
-  function redrawCanvas(): void {
-    const canvas = document.getElementById("collab-canvas") as HTMLCanvasElement | null;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (const stroke of canvasStrokes) {
-      if (stroke.points.length === 0) continue;
-      ctx.strokeStyle = stroke.color;
-      ctx.lineWidth = stroke.width;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      const first = stroke.points[0];
-      ctx.moveTo(first.x * canvas.width, first.y * canvas.height);
-      for (let i = 1; i < stroke.points.length; i++) {
-        ctx.lineTo(stroke.points[i].x * canvas.width, stroke.points[i].y * canvas.height);
-      }
-      ctx.stroke();
-    }
-
-    for (const cursor of peerCursors.values()) {
-      const cx = cursor.x * canvas.width;
-      const cy = cursor.y * canvas.height;
-      ctx.fillStyle = cursor.color;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.font = "10px Inter, sans-serif";
-      ctx.fillText(cursor.userName, cx + 7, cy + 3);
-    }
+  function renderPeerCursors(): void {
+    const layer = document.getElementById("canvas-cursors-layer");
+    if (!layer) return;
+    layer.innerHTML = Array.from(peerCursors.values())
+      .map(
+        (c) => `
+        <div class="pointer-events-none absolute z-20 flex items-center gap-1" style="left:${Math.round(c.x * 100)}%;top:${Math.round(c.y * 100)}%">
+          <span class="h-2.5 w-2.5 rotate-45 rounded-xs" style="background:${escapeHtml(c.color)}"></span>
+          <span class="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white" style="background:${escapeHtml(c.color)}">${escapeHtml(c.userName)}</span>
+        </div>
+      `
+      )
+      .join("");
   }
 
   const realtime = new RealtimeClient(
@@ -345,7 +308,7 @@ export function initWorkspace(): void {
       onRoomState(snapshot) {
         presenceMembers = snapshot.presence;
         collabDoc = snapshot.doc;
-        canvasStrokes = snapshot.strokes;
+        canvasBoard = snapshot.canvas ?? createEmptyBoard();
         chatMessages = snapshot.chat;
         peerCursors.clear();
         renderPresence();
@@ -365,7 +328,7 @@ export function initWorkspace(): void {
           x: cursor.x,
           y: cursor.y,
         });
-        redrawCanvas();
+        renderPeerCursors();
       },
       onDocSync(doc) {
         collabDoc = applyDocSync(collabDoc, doc);
@@ -375,16 +338,14 @@ export function initWorkspace(): void {
           editor.value = collabDoc.content;
         }
         if (meta) {
-          meta.textContent = `v${collabDoc.version} · Last edited by ${collabDoc.updatedBy}`;
+          meta.textContent = `Auto-saved · v${collabDoc.version} by ${collabDoc.updatedBy}`;
         }
       },
-      onCanvasStroke(stroke) {
-        canvasStrokes = appendStroke(canvasStrokes, stroke);
-        redrawCanvas();
-      },
-      onCanvasClear() {
-        canvasStrokes = [];
-        redrawCanvas();
+      onCanvasSync(canvas) {
+        canvasBoard = canvas;
+        if (state.activeTab === "canvas") {
+          renderCenterWorkspace();
+        }
       },
       onChatMessage(message) {
         chatMessages = appendChatMessage(chatMessages, message);
@@ -632,49 +593,6 @@ export function initWorkspace(): void {
     treeContainerEl!.innerHTML = `<div class="space-y-2">${html}</div>`;
   }
 
-  function renderResourceCardsHtml(items: ResourceDto[]): string {
-    if (items.length === 0) {
-      return `<div class="rounded-xl border border-dashed border-[#e2e8f0] bg-[#f8fafc] p-5 text-center text-xs text-[#475569]">No resources added for this assignment yet.</div>`;
-    }
-    return items
-      .map(
-        (res) => `
-        <div class="rounded-xl border border-[#e2e8f0] bg-white p-4 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="rounded bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#4338ca]">${res.kind}</span>
-              <span class="truncate font-semibold text-[#0f172a]">${escapeHtml(res.title)}</span>
-              ${
-                res.language
-                  ? `<span class="font-mono-code text-[10px] text-[#64748b]">${escapeHtml(res.language)}</span>`
-                  : ""
-              }
-            </div>
-            <div class="flex items-center gap-1.5">
-              ${
-                res.content
-                  ? `<button type="button" data-action="copy-resource" data-id="${escapeHtml(res.id)}" class="rounded border border-[#e2e8f0] px-2 py-0.5 text-[10px] font-medium text-[#475569] hover:bg-[#f8fafc]">Copy</button>`
-                  : ""
-              }
-              <button type="button" data-action="delete-resource" data-id="${escapeHtml(res.id)}" class="rounded border border-[#fecaca] bg-[#fef2f2] px-2 py-0.5 text-[10px] font-medium text-[#b91c1c]">Delete</button>
-            </div>
-          </div>
-          ${
-            res.content
-              ? `<pre class="font-mono-code mt-2.5 overflow-x-auto rounded-lg bg-[#f8fafc] p-3 text-[11px] text-[#0f172a]">${escapeHtml(res.content)}</pre>`
-              : ""
-          }
-          ${
-            res.url && isSafeExternalUrl(res.url)
-              ? `<a href="${escapeHtml(res.url)}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block font-medium text-[#4338ca] hover:underline">${escapeHtml(res.url)} ↗</a>`
-              : ""
-          }
-        </div>
-      `
-      )
-      .join("");
-  }
-
   function renderCenterWorkspace(): void {
     if (isInitialLoading && courses.length === 0) {
       centerHeaderEl!.innerHTML = `
@@ -745,8 +663,10 @@ export function initWorkspace(): void {
       { id: "brief", label: "Brief & Specs" },
       { id: "doc", label: "Live Doc" },
       { id: "canvas", label: "Canvas" },
-      { id: "resources", label: "Resources" },
     ];
+
+    const sprintTasks = assignment.sprintTasks ?? [];
+    const completedCount = sprintTasks.filter((t) => t.completed).length;
 
     const tabsHtml = tabs
       .map((tab) => {
@@ -768,8 +688,53 @@ export function initWorkspace(): void {
 
     let tabPanelHtml = "";
     if (state.activeTab === "rubric") {
+      const tasksListHtml =
+        sprintTasks.length === 0
+          ? `<p class="text-xs text-[#64748b]">No sprint tasks yet. Add a task below or parse a brief in <strong>Brief &amp; Specs</strong>.</p>`
+          : sprintTasks
+              .map(
+                (t) => `
+              <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e2e8f0] bg-[#f8fafc]/60 px-3 py-2 text-xs">
+                <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    data-action="toggle-sprint-task"
+                    data-task-id="${escapeHtml(t.id)}"
+                    ${t.completed ? "checked" : ""}
+                    class="h-4 w-4 rounded border-[#cbd5e1] text-[#4338ca] accent-[#4338ca]"
+                  />
+                  <span class="truncate font-medium ${
+                    t.completed ? "text-[#64748b] line-through" : "text-[#0f172a]"
+                  }">${escapeHtml(t.title)}</span>
+                </label>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <span class="rounded bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#4338ca]">${escapeHtml(t.assignee)}</span>
+                  <span class="font-mono-code rounded bg-white px-1.5 py-0.5 text-[10px] text-[#475569] border border-[#e2e8f0]">${t.estimatedHours}h</span>
+                  <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" class="rounded px-1 text-[10px] text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c]">✕</button>
+                </div>
+              </div>
+            `
+              )
+              .join("");
+
       tabPanelHtml = `
-        <form id="inline-assignment-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <div class="space-y-3 rounded-xl border border-[#e2e8f0] bg-white p-5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-[#0f172a]">Sprint Tasks</h2>
+            <span class="tabular-nums rounded bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">${completedCount} / ${sprintTasks.length} complete</span>
+          </div>
+          <div class="space-y-1.5">${tasksListHtml}</div>
+          <form id="inline-task-form" class="flex flex-wrap gap-2 pt-1">
+            <input name="title" required maxlength="160" placeholder="Add sprint task…" class="min-w-[180px] flex-1 rounded-lg border border-[#e2e8f0] px-3 py-1.5 text-xs focus:border-[#4338ca] focus:outline-none" />
+            <input name="assignee" maxlength="64" placeholder="Assignee (e.g. Syahmi)" class="w-36 rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-xs focus:border-[#4338ca] focus:outline-none" />
+            <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="w-16 rounded-lg border border-[#e2e8f0] px-2 py-1.5 text-xs focus:border-[#4338ca] focus:outline-none" />
+            <button type="submit" class="rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-3 py-1.5 text-xs font-semibold text-[#4338ca] hover:bg-white">
+              + Add task
+            </button>
+          </form>
+        </div>
+
+        <form id="inline-assignment-form" class="space-y-4 rounded-xl border border-[#e2e8f0] bg-white p-5">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-semibold text-[#0f172a]">Assignment Details &amp; Status</h2>
             <div class="flex items-center gap-2">
@@ -817,58 +782,165 @@ export function initWorkspace(): void {
       tabPanelHtml = `
         <div class="flex items-center justify-between">
           <p class="text-xs font-medium text-[#475569]">Real-Time Collaborative Document</p>
-          <span id="collab-doc-meta" class="font-mono-code text-[11px] text-[#94a3b8]">v${collabDoc.version} · Last edited by ${escapeHtml(collabDoc.updatedBy)}</span>
+          <span id="collab-doc-meta" class="font-mono-code rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Auto-saved · v${collabDoc.version} by ${escapeHtml(collabDoc.updatedBy)}</span>
         </div>
         <textarea
           id="collab-doc-editor"
           rows="14"
           placeholder="Start drafting your team spec, architecture notes, or consensus proof here…"
-          class="font-mono-code w-full rounded-xl border border-[#e5e7eb] bg-[#f8f9fb] p-4 text-xs text-[#0f172a] focus:border-[#4338ca] focus:bg-white focus:outline-none"
+          class="font-mono-code w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-xs text-[#0f172a] focus:border-[#4338ca] focus:bg-white focus:outline-none"
         >${escapeHtml(collabDoc.content)}</textarea>
       `;
     } else if (state.activeTab === "canvas") {
+      const badgeStyles: Record<string, string> = {
+        LEADER: "bg-[#eef2ff] text-[#4338ca]",
+        SYNCED: "bg-[#ecfdf5] text-[#047857]",
+        WARN: "bg-[#fffbeb] text-[#b45309]",
+        INFO: "bg-[#f1f5f9] text-[#475569]",
+      };
+      const nodeW = 196;
+      const nodeH = 88;
+      const edgesSvg = canvasBoard.edges
+        .map((edge) => {
+          const from = canvasBoard.nodes.find((n) => n.id === edge.fromId);
+          const to = canvasBoard.nodes.find((n) => n.id === edge.toId);
+          if (!from || !to) return "";
+          const x1 = from.x + nodeW / 2;
+          const y1 = from.y + nodeH / 2;
+          const x2 = to.x + nodeW / 2;
+          const y2 = to.y + nodeH / 2;
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          return `
+            <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6366f1" stroke-width="2" marker-end="url(#synq-arrow)" />
+            <rect x="${mx - 44}" y="${my - 11}" width="88" height="22" rx="11" fill="#ffffff" stroke="#c7d2fe" />
+            <text x="${mx}" y="${my + 3.5}" text-anchor="middle" font-size="10" font-weight="600" fill="#4338ca">${escapeHtml(edge.label)}</text>
+          `;
+        })
+        .join("");
+
+      const nodesHtml = canvasBoard.nodes
+        .map((n) => {
+          const isSource = connectSourceId === n.id;
+          return `
+          <div
+            data-canvas-node="${escapeHtml(n.id)}"
+            class="absolute select-none rounded-xl border bg-white p-3 text-xs ${
+              isSource ? "border-[#4338ca] ring-2 ring-[#c7d2fe]" : "border-[#e2e8f0]"
+            } ${canvasTool === "connect" ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}"
+            style="left:${n.x}px;top:${n.y}px;width:${nodeW}px;"
+          >
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="truncate font-semibold text-[#0f172a]">${escapeHtml(n.title)}</span>
+              <div class="flex items-center gap-1">
+                <span class="rounded px-1.5 py-0.5 text-[9px] font-bold ${badgeStyles[n.badge] ?? badgeStyles.INFO}">${n.badge}</span>
+                <button type="button" data-action="canvas-remove-node" data-id="${escapeHtml(n.id)}" class="rounded px-1 text-[10px] text-[#64748b] hover:bg-[#fef2f2] hover:text-[#b91c1c]">✕</button>
+              </div>
+            </div>
+            <div class="mt-1.5 truncate text-[11px] text-[#475569]">${escapeHtml(n.line1)}</div>
+            <div class="truncate text-[11px] text-[#64748b]">${escapeHtml(n.line2)}</div>
+          </div>
+        `;
+        })
+        .join("");
+
+      const stickiesHtml = canvasBoard.stickies
+        .map(
+          (s) => `
+          <div
+            data-canvas-sticky="${escapeHtml(s.id)}"
+            class="absolute cursor-grab select-none rounded-xl border p-3 text-xs active:cursor-grabbing ${
+              s.isAi
+                ? "border-[#c7d2fe] bg-[#eef2ff] text-[#0f172a]"
+                : "border-[#fde047] bg-[#fef9c3] text-[#0f172a]"
+            }"
+            style="left:${s.x}px;top:${s.y}px;width:196px;"
+          >
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-bold ${s.isAi ? "text-[#4338ca]" : "text-[#854d0e]"}">${
+                s.isAi ? "✦ AI Canvas Note" : "Team Sticky"
+              }</span>
+              <button type="button" data-action="canvas-remove-sticky" data-id="${escapeHtml(s.id)}" class="rounded px-1 text-[10px] text-[#64748b] hover:text-[#b91c1c]">✕</button>
+            </div>
+            <p class="mt-1 text-[11px] leading-snug text-[#0f172a]">${escapeHtml(s.text)}</p>
+          </div>
+        `
+        )
+        .join("");
+
       tabPanelHtml = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-semibold text-[#0f172a]">Shared Sketch Canvas</span>
-            <div class="flex items-center gap-1">
-              ${["#4338ca", "#0f172a", "#059669", "#dc2626"]
-                .map(
-                  (c) =>
-                    `<button type="button" data-action="canvas-color" data-color="${c}" class="h-5 w-5 rounded-full border ${
-                      activeStrokeColor === c ? "border-[#0f172a] ring-2 ring-[#c7d2fe]" : "border-[#e5e7eb]"
-                    }" style="background:${c}"></button>`
-                )
-                .join("")}
-            </div>
+            <span class="rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Architecture Board · Synced via Socket.io</span>
+            ${
+              canvasTool === "connect"
+                ? `<span class="rounded-full bg-[#eef2ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#4338ca]">${
+                    connectSourceId ? "Click target node to connect" : "Click source node"
+                  }</span>`
+                : ""
+            }
           </div>
-          <button
-            type="button"
-            data-action="canvas-clear"
-            class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-xs font-medium text-[#475569] hover:bg-[#f8f9fb]"
-          >
-            Clear Canvas
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-action="canvas-load-raft" class="rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-2.5 py-1 text-xs font-semibold text-[#4338ca] hover:bg-white">
+              Load Raft Template
+            </button>
+            <button type="button" data-action="canvas-export-svg" class="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#f8fafc]">
+              Export SVG
+            </button>
+            <button type="button" data-action="canvas-clear" class="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1 text-xs font-medium text-[#475569] hover:bg-[#f8fafc]">
+              Clear
+            </button>
+          </div>
         </div>
-        <div class="overflow-hidden rounded-xl border border-[#e5e7eb] bg-white">
-          <canvas id="collab-canvas" width="760" height="380" class="block w-full cursor-crosshair touch-none bg-[#f8f9fb]"></canvas>
+
+        <div id="figma-canvas-viewport" class="relative h-[420px] overflow-auto rounded-xl border border-[#e2e8f0] bg-[#f8fafc]" style="background-image:radial-gradient(#cbd5e1 1px,transparent 1px);background-size:18px 18px;">
+          <div id="figma-canvas-stage" class="relative h-[400px] min-w-[760px] origin-top-left" style="transform:scale(${canvasZoom})">
+            <svg class="pointer-events-none absolute inset-0 h-full w-full">
+              <defs>
+                <marker id="synq-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#6366f1" />
+                </marker>
+              </defs>
+              ${edgesSvg}
+            </svg>
+            ${nodesHtml}
+            ${stickiesHtml}
+            <div id="canvas-cursors-layer" class="pointer-events-none absolute inset-0"></div>
+          </div>
+
+          <div class="sticky bottom-3 left-1/2 z-20 mx-auto flex w-fit items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-1.5 backdrop-blur-xs">
+            <button type="button" data-action="canvas-tool" data-tool="select" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              canvasTool === "select" ? "bg-[#eef2ff] text-[#4338ca]" : "text-[#475569] hover:bg-[#f1f5f9]"
+            }">Select</button>
+            <button type="button" data-action="canvas-add-node" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f1f5f9]">+ Node</button>
+            <button type="button" data-action="canvas-tool" data-tool="connect" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              canvasTool === "connect" ? "bg-[#eef2ff] text-[#4338ca]" : "text-[#475569] hover:bg-[#f1f5f9]"
+            }">Connector</button>
+            <button type="button" data-action="canvas-add-sticky" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#f1f5f9]">+ Sticky</button>
+            <button type="button" data-action="canvas-zoom-toggle" class="font-mono-code rounded-full bg-[#f1f5f9] px-2 py-1 text-[10px] font-medium text-[#475569]">${Math.round(canvasZoom * 100)}%</button>
+          </div>
         </div>
       `;
-    } else if (state.activeTab === "brief") {
+    } else {
       const bars = parsedBrief
         ? computeWorkloadPercentages(parsedBrief.memberLoads)
         : [];
       const resultHtml = parsedBrief
         ? `
-          <div class="space-y-4 rounded-xl border border-[#ddd6fe] bg-[#f5f3ff]/50 p-5">
+          <div class="space-y-4 rounded-xl border border-[#c7d2fe] bg-[#eef2ff]/40 p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span class="rounded-full bg-[#4338ca] px-2 py-0.5 text-[10px] font-semibold text-white">✦ ${escapeHtml(parsedBrief.mode.toUpperCase())}</span>
                 <p class="mt-1.5 text-xs font-semibold text-[#0f172a]">${escapeHtml(parsedBrief.summary)}</p>
               </div>
-              <button type="button" data-action="rebalance-sprint" class="rounded-lg border border-[#ddd6fe] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6d28d9] hover:bg-[#f5f3ff]">
-                Re-balance
-              </button>
+              <div class="flex items-center gap-2">
+                <button type="button" data-action="rebalance-sprint" class="rounded-lg border border-[#c7d2fe] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4338ca] hover:bg-[#eef2ff]">
+                  Re-balance
+                </button>
+                <button type="button" data-action="save-sprint-tasks" class="rounded-lg bg-[#4338ca] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#3730a3]">
+                  Save Sprint Tasks to Rubric
+                </button>
+              </div>
             </div>
 
             ${
@@ -879,12 +951,12 @@ export function initWorkspace(): void {
                       ${bars
                         .map(
                           (b) => `
-                        <div class="rounded-lg border border-[#e5e7eb] bg-white p-2.5 text-xs">
+                        <div class="rounded-lg border border-[#e2e8f0] bg-white p-2.5 text-xs">
                           <div class="flex items-center justify-between font-semibold text-[#0f172a]">
                             <span>${escapeHtml(b.name)}</span>
                             <span class="font-mono-code text-[11px] text-[#4338ca]">${b.hours}h (${b.pct}%)</span>
                           </div>
-                          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
+                          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#f1f5f9]">
                             <div class="h-full bg-[#4338ca]" style="width:${b.pct}%"></div>
                           </div>
                         </div>
@@ -897,19 +969,19 @@ export function initWorkspace(): void {
             }
 
             <div class="grid gap-4 lg:grid-cols-2">
-              <div class="rounded-lg border border-[#e5e7eb] bg-white p-3.5">
-                <div class="text-[10px] font-semibold tracking-wider text-[#94a3b8]">EXTRACTED REQUIREMENTS</div>
+              <div class="rounded-lg border border-[#e2e8f0] bg-white p-3.5">
+                <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">EXTRACTED REQUIREMENTS</div>
                 <ul class="mt-2 list-disc space-y-1 pl-4 text-xs text-[#475569]">
                   ${parsedBrief.requirements.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
                 </ul>
               </div>
-              <div class="rounded-lg border border-[#e5e7eb] bg-white p-3.5">
-                <div class="text-[10px] font-semibold tracking-wider text-[#94a3b8]">SPRINT TASKS</div>
+              <div class="rounded-lg border border-[#e2e8f0] bg-white p-3.5">
+                <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">SPRINT TASKS</div>
                 <div class="mt-2 space-y-1.5">
                   ${parsedBrief.tasks
                     .map(
                       (t) => `
-                    <div class="flex items-center justify-between gap-2 rounded border border-[#e5e7eb] px-2.5 py-1.5 text-xs">
+                    <div class="flex items-center justify-between gap-2 rounded border border-[#e2e8f0] px-2.5 py-1.5 text-xs">
                       <span class="truncate font-medium text-[#0f172a]">${escapeHtml(t.title)}</span>
                       <span class="shrink-0 rounded bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#4338ca]">${escapeHtml(t.assignee)} · ${t.estimatedHours}h</span>
                     </div>
@@ -924,10 +996,10 @@ export function initWorkspace(): void {
         : "";
 
       tabPanelHtml = `
-        <form id="brief-parser-form" class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <form id="brief-parser-form" class="space-y-3 rounded-xl border border-[#e2e8f0] bg-white p-5">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-semibold text-[#0f172a]">Multimodal Brief Parser &amp; Sprint Splitter</h2>
-            <span class="rounded bg-[#f5f3ff] px-2 py-0.5 text-[10px] font-semibold text-[#6d28d9]">PDF · Screenshot · Text</span>
+            <span class="rounded bg-[#eef2ff] px-2 py-0.5 text-[10px] font-semibold text-[#4338ca]">PDF · Screenshot · Text</span>
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="block text-xs">
@@ -936,12 +1008,12 @@ export function initWorkspace(): void {
             </label>
             <label class="block text-xs">
               <span class="font-medium text-[#475569]">Team Members (comma-separated)</span>
-              <input name="teamMembers" type="text" value="${escapeHtml(teamMembersRaw)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-1.5 text-xs" />
+              <input name="teamMembers" type="text" value="${escapeHtml(teamMembersRaw)}" class="mt-1 w-full rounded-lg border border-[#e2e8f0] px-3 py-1.5 text-xs" />
             </label>
           </div>
           <label class="block text-xs">
             <span class="font-medium text-[#475569]">Or Paste Assignment Brief / Rubric</span>
-            <textarea name="briefText" rows="4" placeholder="Paste assignment requirements, weight %, or milestones…" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs"></textarea>
+            <textarea name="briefText" rows="4" placeholder="Paste assignment requirements, weight %, or milestones…" class="mt-1 w-full rounded-lg border border-[#e2e8f0] px-3 py-2 text-xs"></textarea>
           </label>
           <div class="flex justify-end">
             <button type="submit" class="rounded-lg bg-[#4338ca] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#3730a3]">
@@ -950,75 +1022,6 @@ export function initWorkspace(): void {
           </div>
         </form>
         ${resultHtml}
-      `;
-    } else {
-      const visibleResources = filterResources(
-        assignmentResources,
-        resourceFilter,
-        resourceQuery
-      );
-
-      tabPanelHtml = `
-        <form id="resource-create-form" class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-[#0f172a]">Resource Hub</h2>
-            <span class="text-[11px] text-[#475569]">Snippets · Diagrams · Links</span>
-          </div>
-          <div class="grid gap-2.5 sm:grid-cols-3">
-            <label class="block text-xs">
-              <span class="font-medium text-[#475569]">Type</span>
-              <select name="kind" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-xs">
-                <option value="CODE">Code Snippet</option>
-                <option value="DIAGRAM">Architecture Diagram</option>
-                <option value="LINK">External Link</option>
-              </select>
-            </label>
-            <label class="block text-xs sm:col-span-2">
-              <span class="font-medium text-[#475569]">Title</span>
-              <input name="title" required maxlength="140" placeholder="Raft RequestVote RPC / Architecture Mermaid" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-1.5 text-xs" />
-            </label>
-          </div>
-          <div class="grid gap-2.5 sm:grid-cols-2">
-            <label class="block text-xs">
-              <span class="font-medium text-[#475569]">Language (for Code/Diagram)</span>
-              <input name="language" placeholder="typescript, mermaid, sql…" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-1.5 text-xs" />
-            </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#475569]">URL (for Link)</span>
-              <input name="url" type="url" placeholder="https://raft.github.io" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-1.5 text-xs" />
-            </label>
-          </div>
-          <label class="block text-xs">
-            <span class="font-medium text-[#475569]">Snippet / Diagram Content</span>
-            <textarea name="content" rows="3" placeholder="Paste code or Mermaid/ASCII diagram…" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs"></textarea>
-          </label>
-          <div class="flex justify-end">
-            <button type="submit" class="rounded-lg bg-[#4338ca] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#3730a3]">
-              + Add Resource
-            </button>
-          </div>
-        </form>
-
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            ${(["ALL", "CODE", "DIAGRAM", "LINK"] as ResourceFilterKind[])
-              .map(
-                (k) => `
-              <button type="button" data-action="resource-filter" data-kind="${k}" class="rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                resourceFilter === k
-                  ? "bg-[#4338ca] text-white"
-                  : "border border-[#e5e7eb] bg-white text-[#475569]"
-              }">${k}</button>
-            `
-              )
-              .join("")}
-          </div>
-          <input id="resource-search-input" type="search" value="${escapeHtml(resourceQuery)}" placeholder="Filter resources…" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-xs" />
-        </div>
-
-        <div id="resource-cards-list" class="space-y-3">
-          ${renderResourceCardsHtml(visibleResources)}
-        </div>
       `;
     }
 
@@ -1046,8 +1049,8 @@ export function initWorkspace(): void {
         <div class="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs">
           <span class="font-medium text-[#475569]">Due ${escapeHtml(formatFullDue(assignment.dueAt))}</span>
           <span class="font-mono-code rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] font-medium text-[#475569]">Weight: ${assignment.weightPct}%</span>
+          <span class="tabular-nums rounded bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">${completedCount} / ${sprintTasks.length} tasks complete</span>
           <span class="rounded px-2 py-0.5 text-[11px] font-semibold ${statusBadgeClass}">${assignment.status}</span>
-          <span class="rounded bg-[#eef2ff] px-2 py-0.5 text-[11px] font-medium text-[#4338ca]">✦ Autopilot Ready</span>
         </div>
         <div class="mt-4 flex gap-6 overflow-x-auto text-xs">${tabsHtml}</div>
         </div>
@@ -1102,6 +1105,32 @@ export function initWorkspace(): void {
       }
     });
 
+    const inlineTaskForm = document.getElementById("inline-task-form") as HTMLFormElement | null;
+    inlineTaskForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(inlineTaskForm);
+      const title = String(fd.get("title") ?? "").trim();
+      const assignee = String(fd.get("assignee") ?? "").trim() || "Unassigned";
+      const estimatedHours = Number(fd.get("estimatedHours") ?? 2);
+      if (!title) return;
+      const submitBtn = inlineTaskForm.querySelector<HTMLButtonElement>("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Adding…");
+
+      try {
+        const created = await createSprintTasks(assignment.id, [
+          { title, assignee, estimatedHours, priority: "MEDIUM" },
+        ]);
+        assignment.sprintTasks = [...(assignment.sprintTasks ?? []), ...created];
+        saveCachedCourses(window.localStorage, courses);
+        showToast("Sprint task added");
+        renderCenterWorkspace();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to add task", "error");
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+    });
+
     const docEditor = document.getElementById("collab-doc-editor") as HTMLTextAreaElement | null;
     let docTimer: number | undefined;
     docEditor?.addEventListener("input", () => {
@@ -1112,60 +1141,87 @@ export function initWorkspace(): void {
       }, 180);
     });
 
-    const canvas = document.getElementById("collab-canvas") as HTMLCanvasElement | null;
-    if (canvas) {
-      redrawCanvas();
-      let drawing = false;
-      let currentPoints: Array<{ x: number; y: number }> = [];
-
-      const getNormPoint = (ev: PointerEvent) => {
-        const rect = canvas.getBoundingClientRect();
-        return {
-          x: Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
-          y: Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height)),
-        };
-      };
-
-      canvas.addEventListener("pointerdown", (ev) => {
-        drawing = true;
-        currentPoints = [getNormPoint(ev)];
+    const stage = document.getElementById("figma-canvas-stage");
+    const viewport = document.getElementById("figma-canvas-viewport");
+    if (stage && viewport) {
+      renderPeerCursors();
+      viewport.addEventListener("pointermove", (ev) => {
+        const rect = viewport.getBoundingClientRect();
+        realtime.sendCursor(
+          Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
+          Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height))
+        );
       });
 
-      canvas.addEventListener("pointermove", (ev) => {
-        const pt = getNormPoint(ev);
-        realtime.sendCursor(pt.x, pt.y);
-        if (!drawing) return;
-        currentPoints.push(pt);
-        const ctx = canvas.getContext("2d");
-        if (ctx && currentPoints.length >= 2) {
-          const prev = currentPoints[currentPoints.length - 2];
-          ctx.strokeStyle = activeStrokeColor;
-          ctx.lineWidth = activeStrokeWidth;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(prev.x * canvas.width, prev.y * canvas.height);
-          ctx.lineTo(pt.x * canvas.width, pt.y * canvas.height);
-          ctx.stroke();
-        }
+      stage.querySelectorAll<HTMLElement>("[data-canvas-node]").forEach((el) => {
+        const nodeId = el.dataset.canvasNode!;
+        el.addEventListener("pointerdown", (ev) => {
+          if ((ev.target as HTMLElement).closest("button")) return;
+          if (canvasTool === "connect") {
+            if (!connectSourceId) {
+              connectSourceId = nodeId;
+              renderCenterWorkspace();
+            } else if (connectSourceId !== nodeId) {
+              canvasBoard = addEdge(canvasBoard, connectSourceId, nodeId, "RPC");
+              connectSourceId = null;
+              canvasTool = "select";
+              realtime.sendCanvasUpdate(canvasBoard);
+              renderCenterWorkspace();
+            }
+            return;
+          }
+          const node = canvasBoard.nodes.find((n) => n.id === nodeId);
+          if (!node) return;
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const origX = node.x;
+          const origY = node.y;
+
+          const onMove = (moveEv: PointerEvent) => {
+            const nx = Math.max(8, Math.round(origX + (moveEv.clientX - startX) / canvasZoom));
+            const ny = Math.max(8, Math.round(origY + (moveEv.clientY - startY) / canvasZoom));
+            el.style.left = `${nx}px`;
+            el.style.top = `${ny}px`;
+            canvasBoard = moveNode(canvasBoard, nodeId, nx, ny);
+          };
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            realtime.sendCanvasUpdate(canvasBoard);
+            renderCenterWorkspace();
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
       });
 
-      const finishStroke = () => {
-        if (!drawing || currentPoints.length === 0) return;
-        drawing = false;
-        const stroke: CanvasStroke = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          points: currentPoints,
-          color: activeStrokeColor,
-          width: activeStrokeWidth,
-          author: "Syahmi J.",
-        };
-        canvasStrokes = appendStroke(canvasStrokes, stroke);
-        realtime.sendStroke(stroke);
-        currentPoints = [];
-      };
+      stage.querySelectorAll<HTMLElement>("[data-canvas-sticky]").forEach((el) => {
+        const stickyId = el.dataset.canvasSticky!;
+        el.addEventListener("pointerdown", (ev) => {
+          if ((ev.target as HTMLElement).closest("button")) return;
+          const sticky = canvasBoard.stickies.find((s) => s.id === stickyId);
+          if (!sticky) return;
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const origX = sticky.x;
+          const origY = sticky.y;
 
-      canvas.addEventListener("pointerup", finishStroke);
-      canvas.addEventListener("pointerleave", finishStroke);
+          const onMove = (moveEv: PointerEvent) => {
+            const nx = Math.max(8, Math.round(origX + (moveEv.clientX - startX) / canvasZoom));
+            const ny = Math.max(8, Math.round(origY + (moveEv.clientY - startY) / canvasZoom));
+            el.style.left = `${nx}px`;
+            el.style.top = `${ny}px`;
+            canvasBoard = moveSticky(canvasBoard, stickyId, nx, ny);
+          };
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            realtime.sendCanvasUpdate(canvasBoard);
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+      });
     }
 
     const briefForm = document.getElementById("brief-parser-form") as HTMLFormElement | null;
@@ -1177,6 +1233,7 @@ export function initWorkspace(): void {
       const teamMembers = parseTeamMembersInput(teamMembersRaw);
       const fileInput = document.getElementById("brief-file-input") as HTMLInputElement | null;
       const file = fileInput?.files?.[0];
+      const submitBtn = briefForm.querySelector<HTMLButtonElement>("button[type='submit']");
 
       let fileBase64: string | undefined;
       let mimeType: string | undefined;
@@ -1193,6 +1250,7 @@ export function initWorkspace(): void {
         fileName = file.name;
       }
 
+      setButtonBusy(submitBtn, true, "Parsing…");
       try {
         parsedBrief = await parseAssignmentBrief(
           {
@@ -1208,36 +1266,8 @@ export function initWorkspace(): void {
         renderCenterWorkspace();
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to parse brief", "error");
-      }
-    });
-
-    const resourceForm = document.getElementById("resource-create-form") as HTMLFormElement | null;
-    resourceForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(resourceForm);
-      const kind = String(fd.get("kind") ?? "CODE") as ResourceKind;
-      const title = String(fd.get("title") ?? "").trim();
-      const language = String(fd.get("language") ?? "").trim() || null;
-      const url = String(fd.get("url") ?? "").trim() || null;
-      const content = String(fd.get("content") ?? "").trim() || null;
-
-      try {
-        await createResource(assignment.id, { kind, title, language, url, content });
-        showToast("Resource added");
-        await refreshResources(assignment.id);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to add resource", "error");
-      }
-    });
-
-    const resourceSearchInput = document.getElementById("resource-search-input") as HTMLInputElement | null;
-    resourceSearchInput?.addEventListener("input", () => {
-      resourceQuery = resourceSearchInput.value;
-      const cardsEl = document.getElementById("resource-cards-list");
-      if (cardsEl) {
-        cardsEl.innerHTML = renderResourceCardsHtml(
-          filterResources(assignmentResources, resourceFilter, resourceQuery)
-        );
+      } finally {
+        setButtonBusy(submitBtn, false);
       }
     });
   }
@@ -1336,9 +1366,6 @@ export function initWorkspace(): void {
     renderChat();
     renderByokBadge();
     realtime.joinRoom(state.selectedAssignmentId);
-    if (state.selectedAssignmentId !== loadedResourceAssignmentId) {
-      void refreshResources(state.selectedAssignmentId);
-    }
   }
 
   function closeModal(): void {
@@ -1457,44 +1484,6 @@ export function initWorkspace(): void {
           <input name="dueAt" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(mode.assignment.dueAt))}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs" />
         </label>
       `;
-    } else if (mode.kind === "import-ics") {
-      modalTitleEl.textContent = "Import .ics Calendar";
-      modalSubmitEl.textContent = "Run Import / Check";
-      const topicOptions = courses
-        .flatMap((c) =>
-          c.topics.map(
-            (t) =>
-              `<option value="${escapeHtml(t.id)}">${escapeHtml(c.code)} — ${escapeHtml(t.title)}</option>`
-          )
-        )
-        .join("");
-
-      modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#475569]">Target Topic (optional — leave blank to preview conflicts only)</span>
-          <select name="topicId" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs">
-            <option value="">Preview conflicts only (do not save)</option>
-            ${topicOptions}
-          </select>
-        </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#475569]">Upload .ics file</span>
-          <input id="ics-file-input" type="file" accept=".ics,text/calendar" class="mt-1 block w-full text-xs text-[#475569]" />
-        </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#475569]">Or paste .ics content</span>
-          <textarea id="ics-text-input" name="icsContent" rows="5" required placeholder="BEGIN:VCALENDAR&#10;..." class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-[11px]"></textarea>
-        </label>
-      `;
-
-      const fileInput = document.getElementById("ics-file-input") as HTMLInputElement | null;
-      const textInput = document.getElementById("ics-text-input") as HTMLTextAreaElement | null;
-      fileInput?.addEventListener("change", async () => {
-        const file = fileInput.files?.[0];
-        if (file && textInput) {
-          textInput.value = await file.text();
-        }
-      });
     } else if (mode.kind === "byok-settings") {
       modalTitleEl.textContent = "Bring Your Own Key (BYOK) AI Settings";
       modalSubmitEl.textContent = "Save Key Config";
@@ -1681,22 +1670,6 @@ export function initWorkspace(): void {
           dueAt: dueRaw ? new Date(dueRaw).toISOString() : null,
         });
         showToast("Assignment updated");
-      } else if (activeModal.kind === "import-ics") {
-        const icsContent = String(fd.get("icsContent") ?? "");
-        const topicId = String(fd.get("topicId") ?? "").trim() || undefined;
-        const result = await importIcsCalendar(icsContent, topicId);
-        if (topicId) {
-          showToast(
-            `Imported ${result.importedCount} event(s)` +
-              (result.conflictFree ? " (conflict-free)" : ` (${result.conflicts.length} conflict(s))`)
-          );
-        } else {
-          showToast(
-            `Parsed ${result.events.length} event(s) — ` +
-              (result.conflictFree ? "Conflict-Free" : `${result.conflicts.length} conflict(s) detected`),
-            result.conflictFree ? "info" : "error"
-          );
-        }
       } else if (activeModal.kind === "byok-settings") {
         const provider = String(fd.get("provider") ?? "google") as ByokProvider;
         const storageMode = String(fd.get("storageMode") ?? "browser") as ByokStorageMode;
@@ -1841,31 +1814,128 @@ export function initWorkspace(): void {
         selectedAssignmentId: target.dataset.id,
         activeMobilePane: "workspace",
       });
-      document.getElementById("chat-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("chat-input") as HTMLInputElement | null;
-    const text = input?.value.trim() ?? "";
-    if (!text) return;
-    realtime.sendChat(text);
-    if (input) input.value = "";
-  });
-
-  renderAll();
+      renderAll();
     } else if (action === "switch-tab" && target.dataset.tab) {
       persistState({
         ...state,
         activeTab: target.dataset.tab as WorkspaceTab,
       });
       renderCenterWorkspace();
-    } else if (action === "import-ics") {
-      openModal({ kind: "import-ics" });
-    } else if (action === "canvas-color" && target.dataset.color) {
-      activeStrokeColor = target.dataset.color;
+    } else if (action === "toggle-sprint-task" && target.dataset.taskId) {
+      const selected = findSelectedContext();
+      const taskId = target.dataset.taskId;
+      const task = selected?.assignment.sprintTasks?.find((t) => t.id === taskId);
+      if (selected && task) {
+        const nextCompleted = !task.completed;
+        task.completed = nextCompleted;
+        saveCachedCourses(window.localStorage, courses);
+        renderCenterWorkspace();
+        void updateSprintTask(taskId, { completed: nextCompleted }).catch((err) => {
+          task.completed = !nextCompleted;
+          saveCachedCourses(window.localStorage, courses);
+          renderCenterWorkspace();
+          showToast(err instanceof Error ? err.message : "Failed to update task", "error");
+        });
+      }
+    } else if (action === "delete-sprint-task" && target.dataset.taskId) {
+      const selected = findSelectedContext();
+      const taskId = target.dataset.taskId;
+      if (selected?.assignment.sprintTasks) {
+        const prev = [...selected.assignment.sprintTasks];
+        selected.assignment.sprintTasks = prev.filter((t) => t.id !== taskId);
+        saveCachedCourses(window.localStorage, courses);
+        renderCenterWorkspace();
+        void deleteSprintTask(taskId).catch((err) => {
+          selected.assignment.sprintTasks = prev;
+          saveCachedCourses(window.localStorage, courses);
+          renderCenterWorkspace();
+          showToast(err instanceof Error ? err.message : "Failed to delete task", "error");
+        });
+      }
+    } else if (action === "save-sprint-tasks" && parsedBrief) {
+      const selected = findSelectedContext();
+      if (selected) {
+        const btn = target as HTMLButtonElement;
+        setButtonBusy(btn, true, "Saving…");
+        void createSprintTasks(
+          selected.assignment.id,
+          parsedBrief.tasks.map((t) => ({
+            title: t.title,
+            assignee: t.assignee,
+            estimatedHours: t.estimatedHours,
+            priority: t.priority,
+          }))
+        )
+          .then((created) => {
+            selected.assignment.sprintTasks = [
+              ...(selected.assignment.sprintTasks ?? []),
+              ...created,
+            ];
+            saveCachedCourses(window.localStorage, courses);
+            persistState({ ...state, activeTab: "rubric" });
+            showToast(`Saved ${created.length} sprint task(s) to Rubric`);
+            renderCenterWorkspace();
+          })
+          .catch((err) => {
+            showToast(err instanceof Error ? err.message : "Failed to save tasks", "error");
+          })
+          .finally(() => setButtonBusy(btn, false));
+      }
+    } else if (action === "canvas-load-raft") {
+      canvasBoard = createRaftSampleBoard();
+      realtime.sendCanvasUpdate(canvasBoard);
       renderCenterWorkspace();
+    } else if (action === "canvas-add-node") {
+      const idx = canvasBoard.nodes.length + 1;
+      canvasBoard = addNode(canvasBoard, {
+        title: `Node ${idx} · Worker`,
+        badge: "INFO",
+        line1: "Status: Active",
+        line2: "Latency: 12ms",
+        x: 60 + ((idx * 40) % 420),
+        y: 60 + ((idx * 30) % 200),
+      });
+      realtime.sendCanvasUpdate(canvasBoard);
+      renderCenterWorkspace();
+    } else if (action === "canvas-add-sticky") {
+      const idx = canvasBoard.stickies.length + 1;
+      canvasBoard = addSticky(canvasBoard, {
+        text: `Team note #${idx}: verify edge cases`,
+        isAi: false,
+        x: 120 + ((idx * 35) % 360),
+        y: 220,
+      });
+      realtime.sendCanvasUpdate(canvasBoard);
+      renderCenterWorkspace();
+    } else if (action === "canvas-remove-node" && target.dataset.id) {
+      canvasBoard = removeNode(canvasBoard, target.dataset.id);
+      realtime.sendCanvasUpdate(canvasBoard);
+      renderCenterWorkspace();
+    } else if (action === "canvas-remove-sticky" && target.dataset.id) {
+      canvasBoard = removeSticky(canvasBoard, target.dataset.id);
+      realtime.sendCanvasUpdate(canvasBoard);
+      renderCenterWorkspace();
+    } else if (action === "canvas-tool" && target.dataset.tool) {
+      canvasTool = target.dataset.tool as "select" | "connect";
+      connectSourceId = null;
+      renderCenterWorkspace();
+    } else if (action === "canvas-zoom-toggle") {
+      canvasZoom = canvasZoom === 1 ? 0.85 : 1;
+      renderCenterWorkspace();
+    } else if (action === "canvas-export-svg") {
+      const svg = exportBoardToSvg(canvasBoard);
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "synqronize-canvas.svg";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Exported SVG");
     } else if (action === "canvas-clear") {
-      canvasStrokes = [];
-      realtime.clearCanvas();
-      redrawCanvas();
+      canvasBoard = createEmptyBoard();
+      realtime.sendCanvasUpdate(canvasBoard);
+      renderCenterWorkspace();
     } else if (action === "rebalance-sprint" && parsedBrief) {
       const members = parseTeamMembersInput(teamMembersRaw);
       void rebalanceWorkload({ tasks: parsedBrief.tasks, teamMembers: members })
@@ -1960,30 +2030,6 @@ export function initWorkspace(): void {
       if (keyInput) keyInput.value = "";
       renderByokBadge();
       showToast(`Revoked ${provider} key`);
-    } else if (action === "resource-filter" && target.dataset.kind) {
-      resourceFilter = target.dataset.kind as ResourceFilterKind;
-      renderCenterWorkspace();
-    } else if (action === "copy-resource" && target.dataset.id) {
-      const item = assignmentResources.find((r) => r.id === target.dataset.id);
-      if (item?.content && navigator.clipboard) {
-        void navigator.clipboard.writeText(item.content).then(() => showToast("Copied to clipboard"));
-      }
-    } else if (action === "delete-resource" && target.dataset.id) {
-      const resourceId = target.dataset.id;
-      const snapshot = [...assignmentResources];
-      assignmentResources = assignmentResources.filter((r) => r.id !== resourceId);
-      const cardsEl = document.getElementById("resource-cards-list");
-      if (cardsEl) {
-        cardsEl.innerHTML = renderResourceCardsHtml(
-          filterResources(assignmentResources, resourceFilter, resourceQuery)
-        );
-      }
-      showToast("Resource deleted");
-      void deleteResource(resourceId).catch((err) => {
-        assignmentResources = snapshot;
-        renderCenterWorkspace();
-        showToast(err instanceof Error ? err.message : "Delete failed", "error");
-      });
     } else if (action === "seed-sample") {
       void seedSampleWorkspace(target as HTMLButtonElement);
     }

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
+import type { PrismaClient } from "@prisma/client";
 import { generateText } from "ai";
 
 export const BYOK_PROVIDERS = ["openai", "google"] as const;
@@ -174,6 +175,97 @@ export function createInMemoryByokStore(
       const userBucket = vault.get(userId);
       if (!userBucket) return false;
       return userBucket.delete(provider);
+    },
+  };
+}
+
+export function createPrismaByokStore(
+  prisma: PrismaClient,
+  masterSecret = process.env.BYOK_MASTER_SECRET || "synqronize-dev-byok-secret"
+): ByokStore {
+  return {
+    async saveKey(userId, provider, rawApiKey, model = null) {
+      const secret = encryptApiKey(rawApiKey, masterSecret);
+      const maskedKey = maskApiKey(rawApiKey);
+      const saved = await prisma.byokKey.upsert({
+        where: { userId_provider: { userId, provider } },
+        create: {
+          userId,
+          provider,
+          iv: secret.iv,
+          tag: secret.tag,
+          ciphertext: secret.ciphertext,
+          maskedKey,
+          model: model ?? null,
+        },
+        update: {
+          iv: secret.iv,
+          tag: secret.tag,
+          ciphertext: secret.ciphertext,
+          maskedKey,
+          model: model ?? null,
+        },
+      });
+      return {
+        provider: saved.provider as ByokProvider,
+        maskedKey: saved.maskedKey,
+        model: saved.model,
+        updatedAt: saved.updatedAt.toISOString(),
+      };
+    },
+
+    async listKeys(userId) {
+      const rows = await prisma.byokKey.findMany({
+        where: { userId },
+        orderBy: { updatedAt: "desc" },
+      });
+      return rows.map((r) => ({
+        provider: r.provider as ByokProvider,
+        maskedKey: r.maskedKey,
+        model: r.model,
+        updatedAt: r.updatedAt.toISOString(),
+      }));
+    },
+
+    async getDecryptedKey(userId, provider) {
+      const row = await prisma.byokKey.findUnique({
+        where: { userId_provider: { userId, provider } },
+      });
+      if (!row) return null;
+      return {
+        apiKey: decryptApiKey(
+          { iv: row.iv, tag: row.tag, ciphertext: row.ciphertext },
+          masterSecret
+        ),
+        model: row.model,
+      };
+    },
+
+    async getFirstDecryptedKey(userId) {
+      const row = await prisma.byokKey.findFirst({
+        where: { userId },
+        orderBy: { updatedAt: "desc" },
+      });
+      if (!row) return null;
+      return {
+        provider: row.provider as ByokProvider,
+        apiKey: decryptApiKey(
+          { iv: row.iv, tag: row.tag, ciphertext: row.ciphertext },
+          masterSecret
+        ),
+        model: row.model,
+      };
+    },
+
+    async deleteKey(userId, provider) {
+      const existing = await prisma.byokKey.findUnique({
+        where: { userId_provider: { userId, provider } },
+      });
+      if (!existing) return false;
+      await prisma.byokKey.delete({
+        where: { userId_provider: { userId, provider } },
+      });
+      return true;
     },
   };
 }

@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   appendChatMessage,
-  appendStroke,
   applyDocSync,
   formatPresenceLabel,
-  type CanvasStroke,
   type ChatMessage,
   type CollabDocState,
 } from "../src/lib/collabState.js";
@@ -34,19 +32,6 @@ describe("collabState", () => {
     });
     expect(newer.version).toBe(3);
     expect(newer.content).toBe("v3 content");
-  });
-
-  it("appends canvas strokes immutably and deduplicates by id", () => {
-    const stroke1: CanvasStroke = {
-      id: "s1",
-      points: [{ x: 0.1, y: 0.1 }],
-      color: "#4338ca",
-      width: 3,
-      author: "Syahmi",
-    };
-    const list1 = appendStroke([], stroke1);
-    expect(list1).toHaveLength(1);
-    expect(appendStroke(list1, stroke1)).toHaveLength(1);
   });
 
   it("appends chat messages, deduplicates by id, and caps history at 100", () => {

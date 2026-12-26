@@ -123,6 +123,15 @@ function createInMemoryCalendarRepo() {
     async deleteAssignment() {
       return false;
     },
+    async createSprintTasks() {
+      return null;
+    },
+    async updateSprintTask() {
+      return null;
+    },
+    async deleteSprintTask() {
+      return false;
+    },
   };
 }
 
@@ -260,44 +269,8 @@ describe("Calendar REST API", () => {
     expect(missingRes.status).toBe(404);
   });
 
-  it("imports .ics events in preview mode and persist mode, and reports conflicts", async () => {
+  it("detects scheduling conflicts on /api/calendar/conflicts", async () => {
     const app = createApp({ repo: createInMemoryCalendarRepo() });
-
-    const badImport = await request(app).post("/api/calendar/import").send({ icsContent: "" });
-    expect(badImport.status).toBe(400);
-
-    const icsPayload = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "BEGIN:VEVENT",
-      "UID:study-1",
-      "DTSTART:20261024T143000Z",
-      "DTEND:20261024T153000Z",
-      "SUMMARY:Team Study Session",
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\r\n");
-
-    const previewRes = await request(app)
-      .post("/api/calendar/import")
-      .send({ icsContent: icsPayload });
-    expect(previewRes.status).toBe(200);
-    expect(previewRes.body.importedCount).toBe(0);
-    expect(previewRes.body.events).toHaveLength(1);
-    expect(previewRes.body.conflictFree).toBe(false);
-    expect(previewRes.body.conflicts.length).toBeGreaterThanOrEqual(1);
-
-    const missingTopicRes = await request(app)
-      .post("/api/calendar/import")
-      .send({ icsContent: icsPayload, topicId: "missing" });
-    expect(missingTopicRes.status).toBe(404);
-
-    const persistRes = await request(app)
-      .post("/api/calendar/import")
-      .send({ icsContent: icsPayload, topicId: "t1" });
-    expect(persistRes.status).toBe(201);
-    expect(persistRes.body.importedCount).toBe(1);
-    expect(persistRes.body.assignments[0].title).toBe("Team Study Session");
 
     const conflictsRes = await request(app).post("/api/calendar/conflicts").send({});
     expect(conflictsRes.status).toBe(200);

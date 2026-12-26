@@ -40,14 +40,64 @@ model Topic {
 }
 
 model Assignment {
-  id          String    @id @default(cuid())
-  title       String
-  description String?
-  dueAt       DateTime?
-  weightPct   Int       @default(0)
-  status      String    @default("TODO")
-  topicId     String
-  topic       Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String            @id @default(cuid())
+  title        String
+  description  String?
+  dueAt        DateTime?
+  weightPct    Int               @default(0)
+  status       String            @default("TODO")
+  topicId      String
+  topic        Topic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  sprintTasks  SprintTask[]
+  collab       AssignmentCollab?
+  chatMessages ChatMessage[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+}
+
+model SprintTask {
+  id             String     @id @default(cuid())
+  assignmentId   String
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  title          String
+  assignee       String     @default("Unassigned")
+  estimatedHours Float      @default(2)
+  priority       String     @default("MEDIUM")
+  completed      Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model AssignmentCollab {
+  assignmentId String     @id
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  docContent   String     @default("")
+  docVersion   Int        @default(0)
+  docUpdatedBy String     @default("System")
+  canvasJson   String     @default("{\"nodes\":[],\"edges\":[],\"stickies\":[]}")
+  updatedAt    DateTime   @updatedAt
+}
+
+model ChatMessage {
+  id           String     @id @default(cuid())
+  assignmentId String
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  author       String
+  initials     String
+  text         String
+  createdAt    DateTime   @default(now())
+}
+
+model ByokKey {
+  id         String   @id @default(cuid())
+  userId     String
+  provider   String
+  iv         String
+  tag        String
+  ciphertext String
+  maskedKey  String
+  model      String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, provider])
 }

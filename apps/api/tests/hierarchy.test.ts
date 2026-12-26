@@ -2,6 +2,16 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 
+interface SprintTaskRecord {
+  id: string;
+  assignmentId: string;
+  title: string;
+  assignee: string;
+  estimatedHours: number;
+  priority: string;
+  completed: boolean;
+}
+
 interface AssignmentRecord {
   id: string;
   title: string;
@@ -10,6 +20,7 @@ interface AssignmentRecord {
   weightPct: number;
   status: string;
   topicId: string;
+  sprintTasks: SprintTaskRecord[];
 }
 
 interface TopicRecord {
@@ -113,6 +124,7 @@ function createInMemoryRepo() {
             weightPct: input.weightPct ?? 0,
             status: input.status ?? "TODO",
             topicId,
+            sprintTasks: [],
           };
           topic.assignments.push(assignment);
           return assignment;
@@ -161,6 +173,70 @@ function createInMemoryRepo() {
           if (idx !== -1) {
             topic.assignments.splice(idx, 1);
             return true;
+          }
+        }
+      }
+      return false;
+    },
+    async createSprintTasks(
+      assignmentId: string,
+      tasks: Array<{
+        title: string;
+        assignee?: string;
+        estimatedHours?: number;
+        priority?: string;
+        completed?: boolean;
+      }>
+    ) {
+      for (const course of courses) {
+        for (const topic of course.topics) {
+          const assignment = topic.assignments.find((a) => a.id === assignmentId);
+          if (assignment) {
+            const created = tasks.map((t) => {
+              const row: SprintTaskRecord = {
+                id: `task_${seq++}`,
+                assignmentId,
+                title: t.title,
+                assignee: t.assignee ?? "Unassigned",
+                estimatedHours: t.estimatedHours ?? 2,
+                priority: t.priority ?? "MEDIUM",
+                completed: t.completed ?? false,
+              };
+              assignment.sprintTasks.push(row);
+              return row;
+            });
+            return created;
+          }
+        }
+      }
+      return null;
+    },
+    async updateSprintTask(
+      taskId: string,
+      input: Partial<Omit<SprintTaskRecord, "id" | "assignmentId">>
+    ) {
+      for (const course of courses) {
+        for (const topic of course.topics) {
+          for (const assignment of topic.assignments) {
+            const task = assignment.sprintTasks.find((t) => t.id === taskId);
+            if (task) {
+              Object.assign(task, input);
+              return task;
+            }
+          }
+        }
+      }
+      return null;
+    },
+    async deleteSprintTask(taskId: string) {
+      for (const course of courses) {
+        for (const topic of course.topics) {
+          for (const assignment of topic.assignments) {
+            const idx = assignment.sprintTasks.findIndex((t) => t.id === taskId);
+            if (idx !== -1) {
+              assignment.sprintTasks.splice(idx, 1);
+              return true;
+            }
           }
         }
       }
@@ -385,5 +461,40 @@ describe("Courses -> Topics -> Assignments hierarchy API", () => {
     expect(res.body.primaryAssignment.title).toBe("Raft Consensus Lab");
     expect(res.body.courses).toHaveLength(1);
     expect(res.body.courses[0].topics[0].assignments).toHaveLength(2);
+  });
+
+  it("creates, updates, and deletes Sprint Tasks under an Assignment", async () => {
+    const app = createApp({ repo: createInMemoryRepo() });
+    const seeded = await request(app).post("/api/courses/seed");
+    const assignmentId = seeded.body.primaryAssignment.id as string;
+
+    const badCreate = await request(app)
+      .post(`/api/assignments/${assignmentId}/tasks`)
+      .send({ tasks: [] });
+    expect(badCreate.status).toBe(400);
+
+    const created = await request(app)
+      .post(`/api/assignments/${assignmentId}/tasks`)
+      .send({
+        tasks: [
+          { title: "RequestVote RPC", assignee: "Syahmi", estimatedHours: 4, priority: "HIGH" },
+          { title: "AppendEntries RPC", assignee: "Aina", estimatedHours: 3, priority: "MEDIUM" },
+        ],
+      });
+    expect(created.status).toBe(201);
+    expect(created.body).toHaveLength(2);
+    const taskId = created.body[0].id as string;
+
+    const patched = await request(app)
+      .patch(`/api/tasks/${taskId}`)
+      .send({ completed: true });
+    expect(patched.status).toBe(200);
+    expect(patched.body.completed).toBe(true);
+
+    const del = await request(app).delete(`/api/tasks/${taskId}`);
+    expect(del.status).toBe(204);
+
+    const delMissing = await request(app).delete(`/api/tasks/${taskId}`);
+    expect(delMissing.status).toBe(404);
   });
 });

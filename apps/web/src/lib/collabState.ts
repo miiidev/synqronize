@@ -1,3 +1,5 @@
+import type { CanvasBoardState } from "./canvasBoard.js";
+
 export interface PresenceMember {
   socketId: string;
   userName: string;
@@ -13,14 +15,6 @@ export interface CollabDocState {
   updatedBy: string;
 }
 
-export interface CanvasStroke {
-  id: string;
-  points: Array<{ x: number; y: number }>;
-  color: string;
-  width: number;
-  author: string;
-}
-
 export interface ChatMessage {
   id: string;
   author: string;
@@ -33,7 +27,7 @@ export interface RoomSnapshot {
   roomId: string;
   presence: PresenceMember[];
   doc: CollabDocState;
-  strokes: CanvasStroke[];
+  canvas: CanvasBoardState;
   chat: ChatMessage[];
 }
 
@@ -43,14 +37,6 @@ export function applyDocSync(
 ): CollabDocState {
   if (incoming.version < local.version) return local;
   return incoming;
-}
-
-export function appendStroke(
-  strokes: CanvasStroke[],
-  stroke: CanvasStroke
-): CanvasStroke[] {
-  if (strokes.some((s) => s.id === stroke.id)) return strokes;
-  return [...strokes, stroke];
 }
 
 export function appendChatMessage(

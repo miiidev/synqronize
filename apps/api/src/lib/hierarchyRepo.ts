@@ -39,6 +39,22 @@ export interface UpdateAssignmentInput {
   status?: AssignmentStatus;
 }
 
+export interface CreateSprintTaskInput {
+  title: string;
+  assignee?: string;
+  estimatedHours?: number;
+  priority?: string;
+  completed?: boolean;
+}
+
+export interface UpdateSprintTaskInput {
+  title?: string;
+  assignee?: string;
+  estimatedHours?: number;
+  priority?: string;
+  completed?: boolean;
+}
+
 export interface HierarchyRepository {
   listCourses(): Promise<unknown[]>;
   createCourse(input: CreateCourseInput): Promise<unknown>;
@@ -54,7 +70,22 @@ export interface HierarchyRepository {
     input: UpdateAssignmentInput
   ): Promise<unknown | null>;
   deleteAssignment(assignmentId: string): Promise<boolean>;
+  createSprintTasks(
+    assignmentId: string,
+    tasks: CreateSprintTaskInput[]
+  ): Promise<unknown[] | null>;
+  updateSprintTask(
+    taskId: string,
+    input: UpdateSprintTaskInput
+  ): Promise<unknown | null>;
+  deleteSprintTask(taskId: string): Promise<boolean>;
 }
+
+const ASSIGNMENT_INCLUDE = {
+  sprintTasks: {
+    orderBy: { createdAt: "asc" as const },
+  },
+};
 
 const COURSE_TREE_INCLUDE = {
   topics: {
@@ -62,6 +93,7 @@ const COURSE_TREE_INCLUDE = {
     include: {
       assignments: {
         orderBy: { createdAt: "asc" as const },
+        include: ASSIGNMENT_INCLUDE,
       },
     },
   },
@@ -121,6 +153,7 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
         include: {
           assignments: {
             orderBy: { createdAt: "asc" },
+            include: ASSIGNMENT_INCLUDE,
           },
         },
       });
@@ -139,6 +172,7 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
         include: {
           assignments: {
             orderBy: { createdAt: "asc" },
+            include: ASSIGNMENT_INCLUDE,
           },
         },
       });
@@ -165,11 +199,15 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
           status: input.status ?? "TODO",
           topicId,
         },
+        include: ASSIGNMENT_INCLUDE,
       });
     },
 
     async getAssignment(assignmentId) {
-      return prisma.assignment.findUnique({ where: { id: assignmentId } });
+      return prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        include: ASSIGNMENT_INCLUDE,
+      });
     },
 
     async updateAssignment(assignmentId, input) {
@@ -187,6 +225,7 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
             : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
         },
+        include: ASSIGNMENT_INCLUDE,
       });
     },
 
@@ -195,6 +234,53 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
       if (!existing) return false;
 
       await prisma.assignment.delete({ where: { id: assignmentId } });
+      return true;
+    },
+
+    async createSprintTasks(assignmentId, tasks) {
+      const assignment = await prisma.assignment.findUnique({ where: { id: assignmentId } });
+      if (!assignment) return null;
+
+      const created: unknown[] = [];
+      for (const task of tasks) {
+        const row = await prisma.sprintTask.create({
+          data: {
+            assignmentId,
+            title: task.title,
+            assignee: task.assignee ?? "Unassigned",
+            estimatedHours: task.estimatedHours ?? 2,
+            priority: task.priority ?? "MEDIUM",
+            completed: task.completed ?? false,
+          },
+        });
+        created.push(row);
+      }
+      return created;
+    },
+
+    async updateSprintTask(taskId, input) {
+      const existing = await prisma.sprintTask.findUnique({ where: { id: taskId } });
+      if (!existing) return null;
+
+      return prisma.sprintTask.update({
+        where: { id: taskId },
+        data: {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
+          ...(input.estimatedHours !== undefined
+            ? { estimatedHours: input.estimatedHours }
+            : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.completed !== undefined ? { completed: input.completed } : {}),
+        },
+      });
+    },
+
+    async deleteSprintTask(taskId) {
+      const existing = await prisma.sprintTask.findUnique({ where: { id: taskId } });
+      if (!existing) return false;
+
+      await prisma.sprintTask.delete({ where: { id: taskId } });
       return true;
     },
   };
