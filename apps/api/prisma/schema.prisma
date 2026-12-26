@@ -12,6 +12,7 @@ model User {
   email          String         @unique
   name           String
   avatarInitials String         @default("SJ")
+  avatarUrl      String?
   timetable      Json           @default("{}")
   courses        Course[]
   memberships    CourseMember[]

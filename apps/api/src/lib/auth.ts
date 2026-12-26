@@ -18,12 +18,14 @@ export interface AuthUser {
   email: string;
   name: string;
   avatarInitials: string;
+  avatarUrl?: string | null;
 }
 
 export interface NeonAuthIdentity {
   id: string;
   email: string;
   name: string;
+  avatarUrl?: string | null;
 }
 
 export interface NeonAuthService {
@@ -85,6 +87,7 @@ export function signSessionToken(
       email: user.email,
       name: user.name,
       avatarInitials: user.avatarInitials,
+      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
       exp: nowMs + SESSION_TTL_MS,
     }),
     "utf8"
@@ -142,11 +145,16 @@ export function verifySessionToken(
       return null;
     }
     if (nowMs > parsed.exp) return null;
+    const avatarUrl =
+      typeof parsed.avatarUrl === "string" && parsed.avatarUrl.startsWith("https://")
+        ? parsed.avatarUrl
+        : null;
     return {
       id: parsed.id,
       email: parsed.email,
       name: parsed.name,
       avatarInitials: parsed.avatarInitials,
+      ...(avatarUrl ? { avatarUrl } : {}),
     };
   } catch {
     return null;
@@ -308,7 +316,14 @@ export function createNeonAuthService(
             ? payload.name.trim()
             : email.split("@")[0] || "Student";
         const id = typeof payload.sub === "string" ? payload.sub : email;
-        return { id, email, name };
+        const rawImage =
+          typeof payload.image === "string"
+            ? payload.image.trim()
+            : typeof payload.picture === "string"
+              ? payload.picture.trim()
+              : "";
+        const avatarUrl = rawImage.startsWith("https://") ? rawImage : null;
+        return { id, email, name, avatarUrl };
       } catch (err) {
         if (err instanceof AuthServiceError) throw err;
         throw new AuthServiceError("Invalid or expired auth token", 401);
@@ -336,7 +351,7 @@ export function createNeonAuthService(
         return this.verifyNeonJwt(headerJwt);
       }
       const data = (await res.json().catch(() => null)) as {
-        user?: { id?: string; email?: string; name?: string };
+        user?: { id?: string; email?: string; name?: string; image?: string | null };
       } | null;
       if (!data?.user?.email) {
         throw new AuthServiceError(
@@ -346,10 +361,13 @@ export function createNeonAuthService(
       }
       const email = data.user.email.trim().toLowerCase();
       const name = data.user.name?.trim() || email.split("@")[0] || "Student";
+      const rawImage = typeof data.user.image === "string" ? data.user.image.trim() : "";
+      const avatarUrl = rawImage.startsWith("https://") ? rawImage : null;
       return {
         id: data.user.id ?? email,
         email,
         name,
+        avatarUrl,
       };
     },
   };
@@ -362,9 +380,9 @@ export async function verifyNeonSessionToken(
   if (!sessionToken || typeof sessionToken !== "string") return null;
   try {
     const rows = await prisma.$queryRaw<
-      Array<{ id: string; email: string; name: string | null }>
+      Array<{ id: string; email: string; name: string | null; image: string | null }>
     >`
-      SELECT u.id, u.email, u.name
+      SELECT u.id, u.email, u.name, u.image
       FROM neon_auth."session" s
       JOIN neon_auth."user" u ON u.id = s."userId"
       WHERE s.token = ${sessionToken} AND s."expiresAt" > NOW()
@@ -373,10 +391,13 @@ export async function verifyNeonSessionToken(
     const row = rows[0];
     if (!row?.email) return null;
     const email = row.email.trim().toLowerCase();
+    const rawImage = typeof row.image === "string" ? row.image.trim() : "";
+    const avatarUrl = rawImage.startsWith("https://") ? rawImage : null;
     return {
       id: row.id,
       email,
       name: row.name?.trim() || email.split("@")[0] || "Student",
+      avatarUrl,
     };
   } catch {
     return null;
@@ -385,16 +406,29 @@ export async function verifyNeonSessionToken(
 
 export async function syncAuthenticatedUser(
   prisma: PrismaClient,
-  input: { email: string; name: string }
+  input: { email: string; name: string; avatarUrl?: string | null }
 ): Promise<AuthUser> {
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim() || email.split("@")[0] || "Student";
   const avatarInitials = computeInitials(name, email);
+  const avatarUrl =
+    typeof input.avatarUrl === "string" && input.avatarUrl.startsWith("https://")
+      ? input.avatarUrl
+      : undefined;
 
   const user = await prisma.user.upsert({
     where: { email },
-    update: { name, avatarInitials },
-    create: { email, name, avatarInitials },
+    update: {
+      name,
+      avatarInitials,
+      ...(avatarUrl ? { avatarUrl } : {}),
+    },
+    create: {
+      email,
+      name,
+      avatarInitials,
+      avatarUrl: avatarUrl ?? null,
+    },
   });
 
   // Auto-claim any pending email-scoped course invites for this user
@@ -431,5 +465,6 @@ export async function syncAuthenticatedUser(
     email: user.email,
     name: user.name,
     avatarInitials: user.avatarInitials,
+    avatarUrl: user.avatarUrl ?? null,
   };
 }

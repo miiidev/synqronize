@@ -48,6 +48,7 @@ export interface AuthUser {
   email: string;
   name: string;
   avatarInitials: string;
+  avatarUrl?: string | null;
 }
 
 export interface CourseMemberNode {
@@ -55,6 +56,7 @@ export interface CourseMemberNode {
   email: string;
   name: string;
   avatarInitials: string;
+  avatarUrl?: string | null;
   role: "OWNER" | "MEMBER";
   joinedAt: string;
 }

@@ -10,6 +10,7 @@ export interface CourseMemberDto {
   email: string;
   name: string;
   avatarInitials: string;
+  avatarUrl?: string | null;
   role: CourseMemberRole;
   joinedAt: string;
 }
@@ -197,6 +198,7 @@ const COURSE_TREE_INCLUDE = {
           email: true,
           name: true,
           avatarInitials: true,
+          avatarUrl: true,
         },
       },
     },
@@ -210,7 +212,13 @@ function serializeCourse<
       userId: string;
       role: string;
       joinedAt: Date;
-      user: { id: string; email: string; name: string; avatarInitials: string };
+      user: {
+        id: string;
+        email: string;
+        name: string;
+        avatarInitials: string;
+        avatarUrl?: string | null;
+      };
     }>;
   }
 >(course: T, userId?: string) {
@@ -219,6 +227,7 @@ function serializeCourse<
     email: m.user.email,
     name: m.user.name,
     avatarInitials: m.user.avatarInitials,
+    avatarUrl: m.user.avatarUrl ?? null,
     role: (m.role === "OWNER" ? "OWNER" : "MEMBER") as CourseMemberRole,
     joinedAt: m.joinedAt.toISOString(),
   }));
@@ -498,7 +507,13 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
           orderBy: { joinedAt: "asc" },
           include: {
             user: {
-              select: { id: true, email: true, name: true, avatarInitials: true },
+              select: {
+                id: true,
+                email: true,
+                name: true,
+                avatarInitials: true,
+                avatarUrl: true,
+              },
             },
           },
         }),
@@ -514,6 +529,7 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
           email: m.user.email,
           name: m.user.name,
           avatarInitials: m.user.avatarInitials,
+          avatarUrl: m.user.avatarUrl ?? null,
           role: m.role === "OWNER" ? "OWNER" : "MEMBER",
           joinedAt: m.joinedAt.toISOString(),
         })),
@@ -554,6 +570,7 @@ export function createPrismaHierarchyRepo(prisma: PrismaClient): HierarchyReposi
             email: existingUser.email,
             name: existingUser.name,
             avatarInitials: existingUser.avatarInitials,
+            avatarUrl: existingUser.avatarUrl ?? null,
             role: member.role === "OWNER" ? "OWNER" : "MEMBER",
             joinedAt: member.joinedAt.toISOString(),
           },

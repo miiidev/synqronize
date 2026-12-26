@@ -85,7 +85,11 @@ export interface AppDeps {
   byokPing?: ByokPingFn;
   reportFetcher?: (url: string) => Promise<FetchedReport>;
   authService?: NeonAuthService;
-  syncUser?: (input: { email: string; name: string }) => Promise<AuthUser>;
+  syncUser?: (input: {
+    email: string;
+    name: string;
+    avatarUrl?: string | null;
+  }) => Promise<AuthUser>;
   verifySessionToken?: (sessionToken: string) => Promise<NeonAuthIdentity | null>;
   requireAuth?: boolean;
 }
@@ -150,8 +154,9 @@ export function createApp(deps: AppDeps = {}): Express {
   const syncUser =
     deps.syncUser ??
     (process.env.DATABASE_URL
-      ? (input: { email: string; name: string }) => syncAuthenticatedUser(prisma, input)
-      : async (input: { email: string; name: string }) => {
+      ? (input: { email: string; name: string; avatarUrl?: string | null }) =>
+          syncAuthenticatedUser(prisma, input)
+      : async (input: { email: string; name: string; avatarUrl?: string | null }) => {
           const email = input.email.trim().toLowerCase();
           const name = input.name.trim() || email.split("@")[0] || "Student";
           return {
@@ -159,6 +164,7 @@ export function createApp(deps: AppDeps = {}): Express {
             email,
             name,
             avatarInitials: computeInitials(name, email),
+            avatarUrl: input.avatarUrl ?? null,
           };
         });
 
@@ -253,7 +259,11 @@ export function createApp(deps: AppDeps = {}): Express {
         password,
         origin: getRequestOrigin(req),
       });
-      const user = await syncUser({ email: identity.email, name: identity.name });
+      const user = await syncUser({
+        email: identity.email,
+        name: identity.name,
+        avatarUrl: identity.avatarUrl ?? null,
+      });
       const token = signSessionToken(user);
       res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
       res.status(201).json({ user });
@@ -280,7 +290,11 @@ export function createApp(deps: AppDeps = {}): Express {
         password,
         origin: getRequestOrigin(req),
       });
-      const user = await syncUser({ email: identity.email, name: identity.name });
+      const user = await syncUser({
+        email: identity.email,
+        name: identity.name,
+        avatarUrl: identity.avatarUrl ?? null,
+      });
       const token = signSessionToken(user);
       res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
       res.status(200).json({ user });
@@ -340,7 +354,11 @@ export function createApp(deps: AppDeps = {}): Express {
         return;
       }
 
-      const user = await syncUser({ email: identity.email, name: identity.name });
+      const user = await syncUser({
+        email: identity.email,
+        name: identity.name,
+        avatarUrl: identity.avatarUrl ?? null,
+      });
       const token = signSessionToken(user);
       res.setHeader("Set-Cookie", buildSessionCookie(token, isSecureRequest(req)));
       res.status(200).json({ user });

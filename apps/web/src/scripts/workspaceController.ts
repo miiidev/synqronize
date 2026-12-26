@@ -160,6 +160,25 @@ function safeExternalUrl(raw: string): string {
   return "#";
 }
 
+function renderAvatarCircle(opts: {
+  name: string;
+  initials: string;
+  avatarUrl?: string | null;
+  sizeClass: string;
+  textClass: string;
+  bgHex?: string;
+  extraClass?: string;
+}): string {
+  const safeUrl =
+    opts.avatarUrl && opts.avatarUrl.startsWith("https://") ? opts.avatarUrl : null;
+  const bgStyle = opts.bgHex ? `style="background:${escapeHtml(opts.bgHex)}"` : "";
+  const extra = opts.extraClass ? ` ${opts.extraClass}` : "";
+  if (safeUrl) {
+    return `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(opts.name)}" title="${escapeHtml(opts.name)}" referrerpolicy="no-referrer" class="${opts.sizeClass} shrink-0 rounded-full border border-[#e8e6e1] object-cover${extra}" />`;
+  }
+  return `<span title="${escapeHtml(opts.name)}" class="font-mono-code inline-flex ${opts.sizeClass} shrink-0 items-center justify-center rounded-full ${opts.textClass} font-semibold text-white${extra}" ${bgStyle}>${escapeHtml(opts.initials)}</span>`;
+}
+
 function formatShortDue(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
@@ -241,11 +260,11 @@ function toDatetimeLocalValue(iso: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-const ICON_CHEVRON_DOWN = `<svg class="h-3.5 w-3.5 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg class="h-3.5 w-3.5 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_PLUS = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
-const ICON_EDIT = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_TRASH = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_DOWN = `<svg class="h-4 w-4 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_RIGHT = `<svg class="h-4 w-4 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_PLUS = `<svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
+const ICON_EDIT = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_TRASH = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#245b35]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
 
@@ -634,7 +653,23 @@ export function initWorkspace(): void {
           .map((m) => {
             const mc = getMemberColor(colorMap, m.userName);
             const bg = mc.solid !== "#A8A6A0" ? mc.solid : m.color;
-            return `<span title="${escapeHtml(m.userName)}" class="font-mono-code inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[11px] font-semibold text-white" style="background:${escapeHtml(bg)}">${escapeHtml(m.initials)}</span>`;
+            const matchedMember = selected?.course.members?.find((cm) =>
+              isSamePerson(cm.name, m.userName)
+            );
+            const avatarUrl =
+              matchedMember?.avatarUrl ??
+              (currentUser && isSamePerson(currentUser.name, m.userName)
+                ? currentUser.avatarUrl
+                : null);
+            return renderAvatarCircle({
+              name: m.userName,
+              initials: m.initials,
+              avatarUrl,
+              sizeClass: "h-7 w-7",
+              textClass: "text-[11px]",
+              bgHex: bg,
+              extraClass: "border-2 border-white",
+            });
           })
           .join("");
       }
@@ -824,10 +859,10 @@ export function initWorkspace(): void {
 
         const assignmentsHtml = courseExpanded
           ? courseAssignments.length === 0
-            ? `<div class="py-1 pl-5">
-                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[12px] font-medium text-[#141413] hover:underline">+ Add project</button>
+            ? `<div class="py-1.5 pl-6">
+                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="py-1 text-[13px] font-medium text-[#141413] hover:underline">+ Add project</button>
                </div>`
-            : `<div class="mt-0.5 space-y-0.5 pl-4">${courseAssignments
+            : `<div class="mt-1 space-y-1 pl-4">${courseAssignments
                 .map((assignment) => {
                   const isSelected =
                     activeView === "workspace" && assignment.id === state.selectedAssignmentId;
@@ -840,7 +875,7 @@ export function initWorkspace(): void {
                         : `<span class="font-mono-code shrink-0 text-[12px] text-[#75736d]">${assignment.weightPct}%</span>`;
 
                   return `
-                    <div class="group flex items-center justify-between gap-1.5 rounded-md px-2.5 py-1.5 ${
+                    <div class="group flex items-center justify-between gap-2 rounded-md px-2.5 py-2 ${
                       isSelected
                         ? "bg-[#eceae4] font-semibold text-[#141413]"
                         : "text-[#5c5b57] hover:bg-[#eceae4]/60 hover:text-[#141413]"
@@ -849,11 +884,11 @@ export function initWorkspace(): void {
                         type="button"
                         data-action="select-assignment"
                         data-id="${escapeHtml(assignment.id)}"
-                        class="flex-1 truncate text-left text-[13px]"
+                        class="flex-1 truncate py-0.5 text-left text-[14px]"
                       >
                         ${escapeHtml(assignment.title)}
                       </button>
-                      <div class="flex shrink-0 items-center gap-1">
+                      <div class="flex shrink-0 items-center gap-1.5">
                         ${statusBadge}
                         <button
                           type="button"
@@ -862,7 +897,7 @@ export function initWorkspace(): void {
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
-                          class="inline-flex rounded p-0.5 text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
+                          class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex"
                         >${ICON_TRASH}</button>
                       </div>
                     </div>
@@ -872,23 +907,23 @@ export function initWorkspace(): void {
           : "";
 
         return `
-          <div class="space-y-0.5">
-            <div class="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1.5 hover:bg-[#eceae4]/50">
+          <div class="space-y-1">
+            <div class="group flex items-center justify-between gap-1 rounded-md px-2 py-2 hover:bg-[#eceae4]/50">
               <button
                 type="button"
                 data-action="toggle-course"
                 data-id="${escapeHtml(course.id)}"
-                class="flex flex-1 items-center gap-1.5 truncate text-left text-[12px]"
+                class="flex min-w-0 flex-1 items-center gap-2 truncate text-left"
               >
                 ${courseExpanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
-                <span class="font-mono-code font-semibold text-[#5c5b57]">${escapeHtml(course.code)}</span>
-                <span class="truncate text-[#75736d]">${escapeHtml(course.title)}</span>
+                <span class="font-mono-code shrink-0 text-[13px] font-semibold text-[#141413]">${escapeHtml(course.code)}</span>
+                <span class="truncate text-[13.5px] font-medium text-[#5c5b57]">${escapeHtml(course.title)}</span>
               </button>
-              <div class="flex items-center gap-0.5">
-                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="inline-block rounded px-1.5 py-0.5 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] lg:hidden lg:group-hover:inline-block">Team</button>
-                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#141413] opacity-70 hover:bg-[#f1f0ec] hover:opacity-100">${ICON_PLUS}</button>
-                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#5c5b57] hover:bg-white lg:hidden lg:group-hover:inline-flex">${ICON_EDIT}</button>
-                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex">${ICON_TRASH}</button>
+              <div class="flex shrink-0 items-center gap-0.5">
+                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-7 items-center rounded-md px-2 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] lg:hidden lg:group-hover:inline-flex">Team</button>
+                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#141413] opacity-75 hover:bg-[#f1f0ec] hover:opacity-100">${ICON_PLUS}</button>
+                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#5c5b57] hover:bg-white lg:hidden lg:group-hover:inline-flex">${ICON_EDIT}</button>
+                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] lg:hidden lg:group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
             </div>
             ${assignmentsHtml}
@@ -1250,7 +1285,7 @@ export function initWorkspace(): void {
             <span>${escapeHtml(m)}${isYou ? " (You)" : ""}</span>
             ${
               studioDraft!.teamMembers.length > 1
-                ? `<button type="button" data-action="studio-remove-member" data-index="${idx}" class="ml-0.5 opacity-70 hover:opacity-100" aria-label="Remove member">×</button>`
+                ? `<button type="button" data-action="studio-remove-member" data-index="${idx}" class="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-[14px] opacity-75 hover:bg-black/10 hover:opacity-100" aria-label="Remove member">×</button>`
                 : ""
             }
           </span>
@@ -1306,7 +1341,7 @@ export function initWorkspace(): void {
         (r, idx) => `
         <div class="flex min-w-0 items-start justify-between gap-2.5 border-b border-[#e8e6e1] py-2.5 text-[13px]">
           <span class="min-w-0 flex-1 break-words leading-relaxed text-[#141413]">${escapeHtml(r.text)}</span>
-          <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="shrink-0 text-[#75736d] hover:text-[#9e2a2b]" aria-label="Remove deliverable">×</button>
+          <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[16px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Remove deliverable">×</button>
         </div>
       `
       )
@@ -1564,7 +1599,7 @@ export function initWorkspace(): void {
                       ${ownerOpts}
                     </select>
                     <span class="font-mono-code w-10 text-right text-[12px] text-[#75736d]">${t.estimatedHours}h</span>
-                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-6 w-6 items-center justify-center rounded text-[#75736d] opacity-60 hover:bg-[#fcecec] hover:text-[#9e2a2b] hover:opacity-100">${ICON_TRASH}</button>
+                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#75736d] opacity-75 hover:bg-[#fcecec] hover:text-[#9e2a2b] hover:opacity-100">${ICON_TRASH}</button>
                   </div>
                 </div>
               `;
@@ -1612,7 +1647,7 @@ export function initWorkspace(): void {
                     </label>
                     <div class="flex shrink-0 items-center gap-1.5">
                       ${statusPill}
-                      <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="text-[#75736d] hover:text-[#9e2a2b]" aria-label="Delete deliverable">×</button>
+                      <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[16px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Delete deliverable">×</button>
                     </div>
                   </div>
                   ${
@@ -1644,9 +1679,9 @@ export function initWorkspace(): void {
                   <a href="${escapeHtml(safeExternalUrl(lnk.url))}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#141413] hover:underline">
                     ${escapeHtml(lnk.label)}
                   </a>
-                  <div class="flex shrink-0 items-center gap-2">
+                  <div class="flex shrink-0 items-center gap-1.5">
                     <span class="font-mono-code text-[12px] text-[#75736d]">${escapeHtml(host)} ↗</span>
-                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="text-[#75736d] hover:text-[#9e2a2b]" aria-label="Remove link">×</button>
+                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[16px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]" aria-label="Remove link">×</button>
                   </div>
                 </div>
               `;
@@ -2608,7 +2643,7 @@ export function initWorkspace(): void {
                 </div>
                 <div class="flex shrink-0 items-center gap-3">
                   ${cls.venue ? `<span class="font-mono-code hidden text-[12px] text-[#75736d] sm:inline">${escapeHtml(cls.venue)}</span>` : ""}
-                  <button type="button" data-action="schedule-delete-class" data-class-id="${escapeHtml(cls.id)}" aria-label="Remove class" class="text-[16px] text-[#75736d] hover:text-[#9e2a2b]">×</button>
+                  <button type="button" data-action="schedule-delete-class" data-class-id="${escapeHtml(cls.id)}" aria-label="Remove class" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-[18px] text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b]">×</button>
                 </div>
               </div>
             `
@@ -3084,9 +3119,14 @@ export function initWorkspace(): void {
 
         <section class="flex flex-wrap items-center justify-between gap-4 border-b border-[#e8e6e1] pb-6">
           <div class="flex min-w-0 items-center gap-3.5">
-            <div class="font-mono-code flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-[15px] font-semibold text-white">
-              ${escapeHtml(currentUser?.avatarInitials ?? "SY")}
-            </div>
+            ${renderAvatarCircle({
+              name: currentUser?.name ?? "Signed In",
+              initials: currentUser?.avatarInitials ?? "SY",
+              avatarUrl: currentUser?.avatarUrl,
+              sizeClass: "h-11 w-11",
+              textClass: "text-[15px]",
+              bgHex: "#2563eb",
+            })}
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="truncate text-[15px] font-semibold text-[#141413]">${escapeHtml(currentUser?.name ?? "Signed In")}</h2>
@@ -3435,7 +3475,14 @@ export function initWorkspace(): void {
               return `
                 <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px]">
                   <div class="flex min-w-0 items-center gap-2.5">
-                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f1f0ec] text-[12px] font-bold text-[#141413]">${escapeHtml(m.avatarInitials)}</span>
+                    ${renderAvatarCircle({
+                      name: m.name,
+                      initials: m.avatarInitials,
+                      avatarUrl: m.avatarUrl,
+                      sizeClass: "h-8 w-8",
+                      textClass: "text-[12px]",
+                      bgHex: "#141413",
+                    })}
                     <div class="min-w-0">
                       <div class="truncate font-semibold text-[#141413]">${escapeHtml(m.name)}${isSelf ? " (You)" : ""}</div>
                       <div class="truncate text-[12px] text-[#75736d]">${escapeHtml(m.email)}</div>
@@ -4347,6 +4394,13 @@ export function initWorkspace(): void {
         teamOverlapByCourse.clear();
         userTimetable = sanitizeTimetable({});
         byokConfig = loadByokConfig(null);
+        const avatarImgEl = document.getElementById("user-avatar-img") as HTMLImageElement | null;
+        const avatarInitEl = document.getElementById("user-avatar-initials");
+        if (avatarImgEl) {
+          avatarImgEl.src = "";
+          avatarImgEl.classList.add("hidden");
+        }
+        avatarInitEl?.classList.remove("hidden");
         window.localStorage.removeItem("synqronize:courses:cache:v1");
         window.localStorage.removeItem("synqronize:user-timetable:v1");
         window.localStorage.removeItem("synqronize:byok:v1");
@@ -4455,8 +4509,25 @@ export function initWorkspace(): void {
     saveByokConfig(window.localStorage, byokConfig);
 
     const avatarEl = document.getElementById("user-avatar-initials");
+    const avatarImgEl = document.getElementById("user-avatar-img") as HTMLImageElement | null;
     const nameEl = document.getElementById("user-display-name");
     if (avatarEl) avatarEl.textContent = user.avatarInitials;
+    if (avatarImgEl && avatarEl) {
+      if (user.avatarUrl && user.avatarUrl.startsWith("https://")) {
+        avatarImgEl.src = user.avatarUrl;
+        avatarImgEl.alt = user.name;
+        avatarImgEl.onerror = () => {
+          avatarImgEl.classList.add("hidden");
+          avatarEl.classList.remove("hidden");
+        };
+        avatarImgEl.classList.remove("hidden");
+        avatarEl.classList.add("hidden");
+      } else {
+        avatarImgEl.src = "";
+        avatarImgEl.classList.add("hidden");
+        avatarEl.classList.remove("hidden");
+      }
+    }
     if (nameEl) nameEl.textContent = user.name;
 
     document.getElementById("auth-gate")?.classList.add("hidden");

@@ -228,7 +228,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           </div>
         </div>
 
-        <nav class="flex-1 overflow-y-auto px-3 pb-3 text-[13px]" aria-label="Projects by course">
+        <nav class="flex-1 overflow-y-auto px-3 pb-3 text-[14px]" aria-label="Projects by course">
           <div class="mb-2 flex items-center justify-between px-1.5 font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">
             <span>COURSES</span>
             <button
@@ -236,9 +236,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               data-action="new-course"
               title="Add Course"
               aria-label="Add Course"
-              class="inline-flex h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#eceae4] hover:text-[#141413]"
+              class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#75736d] hover:bg-[#eceae4] hover:text-[#141413]"
             >
-              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M10 4v12M4 10h12" stroke-linecap="round" />
               </svg>
             </button>
@@ -248,7 +248,13 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
         <div class="flex h-15 shrink-0 items-center justify-between border-t border-[#e8e6e1] bg-[#f7f6f3] px-3.5">
           <div class="flex min-w-0 items-center gap-2.5">
-            <div id="user-avatar-initials" class="font-mono-code flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md bg-[#2563eb] text-[11px] font-semibold text-white">
+            <img
+              id="user-avatar-img"
+              alt=""
+              referrerpolicy="no-referrer"
+              class="hidden h-8 w-8 shrink-0 rounded-full border border-[#e8e6e1] object-cover"
+            />
+            <div id="user-avatar-initials" class="font-mono-code flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-[12px] font-semibold text-white">
               SY
             </div>
             <div id="user-display-name" class="truncate text-[14px] font-medium text-[#141413]">Signed In</div>
