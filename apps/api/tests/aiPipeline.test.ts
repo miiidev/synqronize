@@ -219,6 +219,14 @@ describe("Public Report Fetcher & AI Progress Auditor", () => {
     expect(onedrive.sourceType).toBe("word-online");
     expect(onedrive.candidateUrls[0]).toContain("https://api.onedrive.com/v1.0/shares/u!");
 
+    const sharepoint = classifyAndRewritePublicUrl(
+      "https://liveiiumedu-my.sharepoint.com/:w:/g/personal/syahmi_jamaludin_live_iium_edu_my/IQDBb1pq51a9TqX6vXPjDG-HAQRjXQm1OvTO85kQcjiFaZ8?e=d5tWrF"
+    );
+    expect(sharepoint.sourceType).toBe("word-online");
+    expect(sharepoint.candidateUrls[0]).toBe(
+      "https://liveiiumedu-my.sharepoint.com/personal/syahmi_jamaludin_live_iium_edu_my/_layouts/15/download.aspx?share=IQDBb1pq51a9TqX6vXPjDG-HAQRjXQm1OvTO85kQcjiFaZ8"
+    );
+
     const ghBlob = classifyAndRewritePublicUrl(
       "https://github.com/miiidev/synqronize/blob/main/README.md"
     );

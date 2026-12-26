@@ -673,7 +673,9 @@ export function initWorkspace(): void {
   function applyResponsiveLayout(): void {
     const isDesktop = window.innerWidth >= 1024;
     if (isDesktop) {
-      shellEl!.style.gridTemplateColumns = state.leftPaneCollapsed ? "0px 1fr" : "248px 1fr";
+      shellEl!.style.gridTemplateColumns = state.leftPaneCollapsed
+        ? "0px minmax(0, 1fr)"
+        : "248px minmax(0, 1fr)";
       leftPaneEl!.classList.remove("hidden");
       leftPaneEl!.classList.add("flex");
       leftPaneEl!.classList.toggle("invisible", state.leftPaneCollapsed);
@@ -681,7 +683,7 @@ export function initWorkspace(): void {
       centerPaneEl!.classList.remove("hidden");
       centerPaneEl!.classList.add("flex");
     } else {
-      shellEl!.style.gridTemplateColumns = "1fr";
+      shellEl!.style.gridTemplateColumns = "minmax(0, 1fr)";
       leftPaneEl!.classList.remove("invisible", "border-r-0");
       leftPaneEl!.classList.toggle("hidden", state.activeMobilePane !== "hierarchy");
       leftPaneEl!.classList.toggle("flex", state.activeMobilePane === "hierarchy");
@@ -1216,8 +1218,8 @@ export function initWorkspace(): void {
     const rubricHtml = studioDraft.rubricItems
       .map(
         (r, idx) => `
-        <div class="flex items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-3 py-2 text-xs">
-          <span class="text-[#111827]">${escapeHtml(r.text)}</span>
+        <div class="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-3 py-2 text-xs">
+          <span class="min-w-0 flex-1 break-words text-[#111827]">${escapeHtml(r.text)}</span>
           <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="shrink-0 text-[#64748b] hover:text-[#be123c]">✕</button>
         </div>
       `
@@ -1233,7 +1235,7 @@ export function initWorkspace(): void {
               id="studio-title-input"
               type="text"
               value="${escapeHtml(studioDraft.title)}"
-              class="min-w-[260px] flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold text-[#111827] hover:border-[#e5e7eb] hover:bg-white focus:border-[#3b49df] focus:bg-white focus:outline-none"
+              class="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold text-[#111827] hover:border-[#e5e7eb] hover:bg-white focus:border-[#3b49df] focus:bg-white focus:outline-none"
             />
             <span class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">
               ${studioDraft.parsed.mode === "ai" ? "Extracted by AI" : "Smart Split"}
@@ -1275,13 +1277,13 @@ export function initWorkspace(): void {
         </section>
 
         <!-- 2-Column Tasks & Persisted Rubric -->
-        <div class="grid gap-5 lg:grid-cols-[1fr_360px]">
-          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <section class="min-w-0 space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
             <h2 class="text-sm font-semibold text-[#111827]">Proposed Sprint Tasks (${studioDraft.parsed.tasks.length})</h2>
             <div class="space-y-2">${tasksHtml}</div>
           </section>
 
-          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
+          <section class="min-w-0 space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
             <div>
               <h2 class="text-sm font-semibold text-[#111827]">Persisted Rubric Deliverables (${studioDraft.rubricItems.length})</h2>
               <p class="mt-0.5 text-[11px] text-[#64748b]">Saved directly to your project workspace.</p>
@@ -1396,7 +1398,7 @@ export function initWorkspace(): void {
         const donePct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
         const allDone = st.total > 0 && st.done === st.total;
         return `
-          <div class="rounded-lg border border-[#e5e7eb] bg-white p-2.5 text-xs">
+          <div class="min-w-0 rounded-lg border border-[#e5e7eb] bg-white p-2.5 text-xs">
             <div class="flex items-center justify-between gap-2">
               <span class="truncate font-semibold text-[#111827]">${escapeHtml(getInitials(name))} · ${escapeHtml(name)}</span>
               <span class="font-mono-code shrink-0 text-[10px] ${allDone ? "font-semibold text-[#0f766e]" : "text-[#3b49df]"}">${st.hours}h · ${st.done}/${st.total}${allDone ? " ✓" : ""}</span>
@@ -1440,7 +1442,7 @@ export function initWorkspace(): void {
                 )
                 .join("");
               return `
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-3 py-2.5 text-xs hover:border-[#d1d5db]">
+                <div class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-3 py-2.5 text-xs hover:border-[#d1d5db]">
                   <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
                     <input
                       type="checkbox"
@@ -1478,10 +1480,10 @@ export function initWorkspace(): void {
         : rubricItems
             .map(
               (r) => `
-              <div class="flex items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
+              <div class="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
                 <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
-                  <input type="checkbox" data-action="toggle-rubric-item" data-rubric-id="${escapeHtml(r.id)}" ${r.checked ? "checked" : ""} class="mt-0.5 h-3.5 w-3.5 rounded border-[#d1d5db] accent-[#0f766e]" />
-                  <span class="${r.checked ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(r.text)}</span>
+                  <input type="checkbox" data-action="toggle-rubric-item" data-rubric-id="${escapeHtml(r.id)}" ${r.checked ? "checked" : ""} class="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-[#d1d5db] accent-[#0f766e]" />
+                  <span class="min-w-0 flex-1 break-words ${r.checked ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(r.text)}</span>
                 </label>
                 <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="shrink-0 text-[#64748b] hover:text-[#be123c]" aria-label="Delete deliverable">✕</button>
               </div>
@@ -1504,7 +1506,7 @@ export function initWorkspace(): void {
                 // keep raw url
               }
               return `
-                <div class="flex items-center justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
+                <div class="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
                   <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#111827] hover:text-[#3b49df]">
                     ${escapeHtml(lnk.label)}
                   </a>
@@ -1571,14 +1573,14 @@ export function initWorkspace(): void {
                   ? `<span class="shrink-0 rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309]">Partial</span>`
                   : `<span class="shrink-0 rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Missing</span>`;
             return `
-              <div class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-2.5 py-2 text-[11px]">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-semibold text-[#111827]">${escapeHtml(r.text)}</span>
+              <div class="min-w-0 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-2.5 py-2 text-[11px]">
+                <div class="flex items-start justify-between gap-2">
+                  <span class="min-w-0 flex-1 break-words font-semibold text-[#111827]">${escapeHtml(r.text)}</span>
                   ${pill}
                 </div>
                 ${
                   r.evidence
-                    ? `<p class="mt-0.5 truncate text-[11px] text-[#4b5563]">${escapeHtml(r.evidence)}</p>`
+                    ? `<p class="mt-0.5 break-words text-[11px] text-[#4b5563]">${escapeHtml(r.evidence)}</p>`
                     : ""
                 }
               </div>
@@ -1603,7 +1605,7 @@ export function initWorkspace(): void {
             <div class="h-1.5 w-full overflow-hidden rounded-full bg-white">
               <div class="h-full bg-[#0f766e] transition-all" style="width:${audit.overallProgressPct}%"></div>
             </div>
-            <p class="text-xs text-[#4b5563]">${escapeHtml(audit.summary)}</p>
+            <p class="break-words text-xs text-[#4b5563]">${escapeHtml(audit.summary)}</p>
             ${
               rubricEvidenceHtml
                 ? `<div class="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">${rubricEvidenceHtml}</div>`
@@ -1628,7 +1630,7 @@ export function initWorkspace(): void {
       <section class="border-b border-[#e5e7eb] px-6 py-5">
         <div class="mx-auto max-w-6xl space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <h1 class="text-xl font-bold text-[#111827] sm:text-2xl">${escapeHtml(assignment.title)}</h1>
+            <h1 class="min-w-0 break-words text-xl font-bold text-[#111827] sm:text-2xl">${escapeHtml(assignment.title)}</h1>
             <div class="flex flex-wrap items-center gap-2 text-xs">
               <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-full bg-[#fef3c7] px-2.5 py-1 text-[11px] font-semibold text-[#b45309] hover:opacity-90">
                 ${assignment.dueAt ? `Due ${escapeHtml(formatShortDue(assignment.dueAt))}${relDue ? ` (${escapeHtml(relDue)})` : ""}` : "Set due date"} ▾
@@ -1657,7 +1659,7 @@ export function initWorkspace(): void {
                 ${completedCount} / ${sprintTasks.length} tasks done · ${Math.round(totalHours * 10) / 10}h total
               </div>
             </div>
-            <div class="grid flex-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid min-w-0 flex-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               ${fairnessCardsHtml}
             </div>
           </div>
@@ -1665,9 +1667,9 @@ export function initWorkspace(): void {
       </section>
 
       <!-- 2-Column Project Execution Body -->
-      <section class="mx-auto grid max-w-6xl gap-5 p-6 xl:grid-cols-[1fr_340px]">
+      <section class="mx-auto grid max-w-6xl gap-5 p-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <!-- Left: Live Report Progress Auditor + Tasks Checklist -->
-        <div class="space-y-4">
+        <div class="min-w-0 space-y-4">
           <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1699,7 +1701,7 @@ export function initWorkspace(): void {
                 type="url"
                 value="${escapeHtml(linkedReportUrl)}"
                 placeholder="Paste public Google Docs, OneDrive/SharePoint Word, or GitHub URL…"
-                class="min-w-[220px] flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+                class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
               />
               <button
                 type="submit"
@@ -1734,7 +1736,7 @@ export function initWorkspace(): void {
           <div class="space-y-2">${tasksListHtml}</div>
 
           <form id="inline-task-form" class="flex flex-wrap gap-2 pt-2">
-            <input name="title" required maxlength="160" placeholder="Add a sprint task…" class="min-w-[180px] flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
+            <input name="title" required maxlength="160" placeholder="Add a sprint task…" class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
             <select name="assignee" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-2 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none">
               ${addAssigneeOptions}
             </select>
@@ -1747,7 +1749,7 @@ export function initWorkspace(): void {
         </div>
 
         <!-- Right: Persisted Rubric Deliverables + Team Quick Links -->
-        <div class="space-y-4">
+        <div class="min-w-0 space-y-4">
           <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-semibold text-[#111827]">Rubric &amp; Deliverables</h2>

@@ -160,14 +160,14 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   </div>
 
   <!-- v3 2-Pane App Shell (248px Left Rail + 1fr Main Canvas) -->
-  <div id="app-shell-container" class="hidden h-dvh flex-col bg-white">
+  <div id="app-shell-container" class="hidden h-dvh flex-col overflow-x-hidden bg-white">
     <div id="offline-banner" class="hidden border-b border-[#fde68a] bg-[#fef3c7] px-4 py-1.5 text-center text-xs font-medium text-[#b45309]">
       Offline mode: viewing cached workspace data. Changes require an active connection.
     </div>
 
     <div
       id="workspace-shell"
-      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[248px_1fr]"
+      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]"
     >
       <!-- Left Navigation Rail (248px) -->
       <aside id="pane-left" class="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-[#e5e7eb] bg-[#f7f8fa]">
@@ -276,7 +276,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       </aside>
 
       <!-- Main Canvas (1fr) -->
-      <main id="pane-center" class="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-white">
+      <main id="pane-center" class="flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto bg-white">
         <header class="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-[#e5e7eb] bg-white/95 px-5 backdrop-blur-xs">
           <div id="center-breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs"></div>
           <div id="center-top-actions" class="flex shrink-0 items-center gap-2">

@@ -21,9 +21,9 @@ export class ReportFetchError extends Error {
   }
 }
 
-const MAX_REPORT_BYTES = 2 * 1024 * 1024;
+const MAX_REPORT_BYTES = 15 * 1024 * 1024;
 const MAX_REPORT_CHARS = 30_000;
-const FETCH_TIMEOUT_MS = 10_000;
+const FETCH_TIMEOUT_MS = 15_000;
 
 function decodeXmlEntities(input: string): string {
   return input
@@ -201,9 +201,27 @@ export function classifyAndRewritePublicUrl(rawUrl: string): ClassifiedPublicUrl
   if (host.endsWith(".sharepoint.com")) {
     const downloadUrl = new URL(parsed.toString());
     downloadUrl.searchParams.set("download", "1");
+    const candidateUrls: string[] = [];
+
+    const shareMatch =
+      /^\/:[a-z]:\/[a-z]\/((?:personal|sites|teams)\/[^/]+)\/([A-Za-z0-9_-]+)\/?$/i.exec(
+        parsed.pathname
+      ) ??
+      /^\/:[a-z]:\/[a-z]\/(.+)\/([A-Za-z0-9_-]+)\/?$/i.exec(parsed.pathname);
+
+    if (shareMatch) {
+      const [, sitePath, shareToken] = shareMatch;
+      candidateUrls.push(
+        `https://${parsed.host}/${sitePath}/_layouts/15/download.aspx?share=${encodeURIComponent(
+          shareToken
+        )}`
+      );
+    }
+    candidateUrls.push(downloadUrl.toString());
+
     return {
       sourceType: "word-online",
-      candidateUrls: [downloadUrl.toString()],
+      candidateUrls,
     };
   }
 
@@ -330,7 +348,7 @@ export async function fetchPublicReport(
         redirect: "follow",
         signal: controller.signal,
         headers: {
-          "User-Agent": "Synqronize-ReportAuditor/1.0",
+          "User-Agent": "Mozilla/5.0 (compatible; Synqronize/1.0)",
           Accept: "text/plain, text/markdown, application/vnd.openxmlformats-officedocument.wordprocessingml.document, */*",
         },
       });
@@ -349,7 +367,7 @@ export async function fetchPublicReport(
       const contentType = response.headers.get("content-type") ?? "";
       const arrayBuf = await response.arrayBuffer();
       if (arrayBuf.byteLength > MAX_REPORT_BYTES) {
-        throw new ReportFetchError("Report exceeds the 2 MB fetch limit.");
+        throw new ReportFetchError("Report exceeds the 15 MB fetch limit.");
       }
 
       const buf = Buffer.from(arrayBuf);
@@ -408,7 +426,7 @@ export function extractUploadedReport(input: {
     : input.fileBase64;
   const buf = Buffer.from(rawBase64, "base64");
   if (buf.byteLength > MAX_REPORT_BYTES) {
-    throw new ReportFetchError("Uploaded draft exceeds the 2 MB limit.");
+    throw new ReportFetchError("Uploaded draft exceeds the 15 MB limit.");
   }
 
   const lowerName = (input.fileName ?? "").toLowerCase();
