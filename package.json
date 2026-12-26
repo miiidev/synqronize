@@ -1,0 +1,16 @@
+{
+  "name": "synqronize",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@synqronize/api",
+    "dev:web": "npm run dev --workspace=@synqronize/web",
+    "build": "npm run build --workspace=@synqronize/web && npm run build --workspace=@synqronize/api",
+    "test": "npm run test --workspace=@synqronize/api",
+    "typecheck": "npm run typecheck --workspace=@synqronize/api && npm run typecheck --workspace=@synqronize/web",
+    "db:generate": "npm run db:generate --workspace=@synqronize/api"
+  }
+}

@@ -1,0 +1,9 @@
+build:
+  docker:
+    web: Dockerfile
+release:
+  image: web
+  command:
+    - npx prisma db push --schema=apps/api/prisma/schema.prisma
+run:
+  web: node apps/api/dist/server.js
