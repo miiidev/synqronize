@@ -336,7 +336,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     await cleanupCoursesByPrefix(page.request, code);
   });
 
-  test("4. Real-time collaboration across two simultaneous browser pages (Presence, Live Doc, Canvas, Chat)", async ({
+  test("4. Real-time group to-do list sync & live presence across two simultaneous browser pages", async ({
     browser,
   }) => {
     const code = uniqueCode();
@@ -374,50 +374,38 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
         timeout: 15_000,
       });
 
-      // Live Doc sync
-      await pageA.locator("button[data-tab='doc']").click();
-      await pageB.locator("button[data-tab='doc']").click();
-      await pageA
-        .locator("#collab-doc-editor")
-        .fill(`Synced spec ${code}`);
-      await expect(pageB.locator("#collab-doc-editor")).toHaveValue(
-        `Synced spec ${code}`,
-        { timeout: 10_000 }
+      // User A adds a task -> User B receives it live without reloading
+      const taskTitle = `Synced Task ${code}`;
+      await pageA.locator("#inline-task-form input[name='title']").fill(taskTitle);
+      await pageA.locator("#inline-task-form input[name='assignee']").fill("Aina");
+      await Promise.all([
+        pageA.waitForResponse(
+          (res) => res.url().includes("/tasks") && res.request().method() === "POST"
+        ),
+        pageA.locator("#inline-task-form button[type='submit']").click(),
+      ]);
+
+      await expect(pageB.locator("#center-workspace-body")).toContainText(
+        taskTitle,
+        { timeout: 15_000 }
+      );
+      await expect(pageB.locator("#center-workspace-body")).toContainText(
+        "0 / 1 tasks complete"
       );
 
-      // Team Chat sync + blank message edge case
-      const chatText = `Hello from Page A ${code}`;
-      await pageA.locator("#chat-input").fill("   ");
-      await pageA.locator("#chat-form button[type='submit']").click();
-      await pageA.locator("#chat-input").fill(chatText);
-      await pageA.locator("#chat-form button[type='submit']").click();
-      await expect(pageB.locator("#chat-messages")).toContainText(chatText, {
-        timeout: 10_000,
-      });
+      // User B checks off the task -> User A updates live to 1 / 1 tasks complete
+      await Promise.all([
+        pageB.waitForResponse(
+          (res) =>
+            res.url().includes("/api/tasks/") && res.request().method() === "PATCH"
+        ),
+        pageB.locator("input[data-action='toggle-sprint-task']").first().click(),
+      ]);
 
-      // Figma Node Canvas sync, add node, SVG export & clear
-      await pageA.locator("button[data-tab='canvas']").click();
-      await pageB.locator("button[data-tab='canvas']").click();
-      await expect(pageA.locator("#figma-canvas-viewport")).toBeVisible();
-
-      await pageA.locator("button[data-action='canvas-load-raft']").click();
-      await expect(pageB.locator("[data-canvas-node]")).toHaveCount(4, {
-        timeout: 10_000,
-      });
-      await expect(pageB.locator("[data-canvas-sticky]")).toHaveCount(1, {
-        timeout: 10_000,
-      });
-
-      await pageA.locator("button[data-action='canvas-add-node']").click();
-      await expect(pageA.locator("[data-canvas-node]")).toHaveCount(5);
-
-      const downloadPromise = pageA.waitForEvent("download");
-      await pageA.locator("button[data-action='canvas-export-svg']").click();
-      const download = await downloadPromise;
-      expect(download.suggestedFilename()).toBe("synqronize-canvas.svg");
-
-      await pageA.locator("button[data-action='canvas-clear']").click();
-      await expect(pageA.locator("[data-canvas-node]")).toHaveCount(0);
+      await expect(pageA.locator("#center-workspace-body")).toContainText(
+        "1 / 1 tasks complete",
+        { timeout: 15_000 }
+      );
       await cleanupCoursesByPrefix(pageA.request, code);
     } finally {
       await contextA.close();
@@ -425,7 +413,7 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
     }
   });
 
-  test("5. AI Brief Parsing, Workload Split, Catch-Up Summary & 400 validation edge case", async ({
+  test("5. AI Brief Parsing, Workload Split, Save to To-Do List & 400 validation edge case", async ({
     page,
   }) => {
     const code = uniqueCode();
@@ -484,19 +472,6 @@ test.describe("Synqronize Live E2E & Edge-Case Suite", () => {
       "1 / 4 tasks complete",
       { timeout: 10_000 }
     );
-
-    // Catch-Up summary
-    await page.locator("#chat-input").fill("Decided to use 300ms timeout");
-    await page.locator("#chat-form button[type='submit']").click();
-    await expect(page.locator("#chat-messages")).toContainText(
-      "Decided to use 300ms timeout",
-      { timeout: 10_000 }
-    );
-    await page.locator("button[data-action='catch-up']").click();
-    await expect(page.locator("#catch-up-card")).toBeVisible();
-    await expect(page.locator("#catch-up-card")).toContainText("Decisions:");
-    await page.locator("button[data-action='close-catch-up']").click();
-    await expect(page.locator("#catch-up-card")).toBeHidden();
     await cleanupCoursesByPrefix(page.request, code);
   });
 

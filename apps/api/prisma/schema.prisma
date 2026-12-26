@@ -81,8 +81,6 @@ model Assignment {
   topicId      String
   topic        Topic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
   sprintTasks  SprintTask[]
-  collab       AssignmentCollab?
-  chatMessages ChatMessage[]
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 }
@@ -98,26 +96,6 @@ model SprintTask {
   completed      Boolean    @default(false)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
-}
-
-model AssignmentCollab {
-  assignmentId String     @id
-  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  docContent   String     @default("")
-  docVersion   Int        @default(0)
-  docUpdatedBy String     @default("System")
-  canvasJson   String     @default("{\"nodes\":[],\"edges\":[],\"stickies\":[]}")
-  updatedAt    DateTime   @updatedAt
-}
-
-model ChatMessage {
-  id           String     @id @default(cuid())
-  assignmentId String
-  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  author       String
-  initials     String
-  text         String
-  createdAt    DateTime   @default(now())
 }
 
 model ByokKey {

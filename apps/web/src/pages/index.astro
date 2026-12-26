@@ -270,40 +270,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         </div>
 
         <div id="schedule-pane-body" class="flex-1 overflow-y-auto p-4"></div>
-
-        <!-- Team Chat (Assignment-scoped) -->
-        <div class="flex h-64 shrink-0 flex-col border-t border-[#e2e8f0] bg-[#f8fafc]">
-          <div class="flex items-center justify-between border-b border-[#e2e8f0] bg-white px-4 py-2">
-            <span class="text-xs font-semibold text-[#0f172a]">Team Chat</span>
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                data-action="catch-up"
-                class="rounded-md bg-[#eef2ff] px-2 py-0.5 text-[10px] font-semibold text-[#4338ca] hover:bg-[#e0e7ff]"
-              >
-                ✦ Catch-Up
-              </button>
-              <span id="chat-room-label" class="font-mono-code text-[10px] text-[#64748b]">No room</span>
-            </div>
-          </div>
-          <div id="catch-up-card" class="hidden border-b border-[#c7d2fe] bg-[#eef2ff] p-2.5 text-[11px] text-[#0f172a]"></div>
-          <div id="chat-messages" class="flex-1 space-y-2 overflow-y-auto p-3 text-xs"></div>
-          <form id="chat-form" class="flex gap-1.5 border-t border-[#e2e8f0] bg-white p-2.5">
-            <input
-              id="chat-input"
-              type="text"
-              placeholder="Message teammates…"
-              aria-label="Message teammates"
-              class="flex-1 rounded-lg border border-[#e2e8f0] px-2.5 py-1.5 text-xs text-[#0f172a] placeholder-[#64748b] focus:border-[#4338ca] focus:outline-none"
-            />
-            <button
-              type="submit"
-              class="rounded-lg bg-[#4338ca] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#3730a3]"
-            >
-              Send
-            </button>
-          </form>
-        </div>
       </aside>
     </div>
 

@@ -62,7 +62,7 @@ export interface CourseNode {
   topics: TopicNode[];
 }
 
-export type WorkspaceTab = "rubric" | "brief" | "doc" | "canvas";
+export type WorkspaceTab = "rubric" | "brief";
 export type MobilePane = "hierarchy" | "workspace" | "schedule";
 
 export interface WorkspacePersistedState {
@@ -77,7 +77,7 @@ export interface WorkspacePersistedState {
 
 const STORAGE_KEY = "synqronize:workspace:v1";
 const COURSES_CACHE_KEY = "synqronize:courses:cache:v1";
-const VALID_TABS: readonly WorkspaceTab[] = ["rubric", "brief", "doc", "canvas"];
+const VALID_TABS: readonly WorkspaceTab[] = ["rubric", "brief"];
 const VALID_MOBILE_PANES: readonly MobilePane[] = ["hierarchy", "workspace", "schedule"];
 
 export function loadCachedCourses(storage: Storage | null | undefined): CourseNode[] | null {

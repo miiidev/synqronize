@@ -13,20 +13,7 @@ import {
   detectAssignmentConflicts,
 } from "../lib/calendarLinks.js";
 import {
-  addNode,
-  addSticky,
-  createEmptyBoard,
-  createRaftSampleBoard,
-  exportBoardToSvg,
-  type CanvasBoardState,
-} from "../lib/canvasBoard.js";
-import type { FlowCanvasHandle } from "../lib/flowCanvas.js";
-import {
-  appendChatMessage,
-  applyDocSync,
   formatPresenceLabel,
-  type ChatMessage,
-  type CollabDocState,
   type PresenceMember,
 } from "../lib/collabState.js";
 import { RealtimeClient } from "../lib/realtimeClient.js";
@@ -48,7 +35,6 @@ import {
   deleteTopic,
   exchangeNeonTokenApi,
   fetchAuthConfig,
-  fetchCatchUpSummary,
   fetchCourseMembers,
   fetchCourses,
   fetchCurrentUser,
@@ -230,26 +216,6 @@ export function initWorkspace(): void {
 
   let socketConnected = false;
   let presenceMembers: PresenceMember[] = [];
-  let peerCursors = new Map<
-    string,
-    { userName: string; color: string; x: number; y: number }
-  >();
-  let collabDoc: CollabDocState = {
-    content: "",
-    version: 0,
-    updatedAt: new Date().toISOString(),
-    updatedBy: "System",
-  };
-  let canvasBoard: CanvasBoardState = createEmptyBoard();
-  let chatMessages: ChatMessage[] = [];
-  let mountedFlowCanvas: FlowCanvasHandle | null = null;
-  let flowMountToken = 0;
-
-  function unmountFlowCanvas(): void {
-    mountedFlowCanvas?.unmount();
-    mountedFlowCanvas = null;
-    flowMountToken += 1;
-  }
   let parsedBrief: ParsedBriefDto | null = null;
   let teamMembersRaw = "Syahmi, Aina, Faris";
   let byokConfig: ByokLocalConfig = loadByokConfig(window.localStorage);
@@ -281,48 +247,6 @@ export function initWorkspace(): void {
     }
   }
 
-  function renderChat(): void {
-    const listEl = document.getElementById("chat-messages");
-    const roomLabel = document.getElementById("chat-room-label");
-    if (roomLabel) {
-      roomLabel.textContent = state.selectedAssignmentId ? "Live room" : "No room";
-    }
-    if (!listEl) return;
-    if (chatMessages.length === 0) {
-      listEl.innerHTML = `<p class="text-[11px] text-[#94a3b8]">No messages yet. Say hi to your teammates!</p>`;
-      return;
-    }
-    listEl.innerHTML = chatMessages
-      .map(
-        (m) => `
-        <div class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5">
-          <div class="flex items-center justify-between text-[10px]">
-            <span class="font-semibold text-[#0f172a]">${escapeHtml(m.author)}</span>
-            <span class="text-[#94a3b8]">${new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-          </div>
-          <p class="mt-0.5 text-xs text-[#475569]">${escapeHtml(m.text)}</p>
-        </div>
-      `
-      )
-      .join("");
-    listEl.scrollTop = listEl.scrollHeight;
-  }
-
-  function renderPeerCursors(): void {
-    const layer = document.getElementById("canvas-cursors-layer");
-    if (!layer) return;
-    layer.innerHTML = Array.from(peerCursors.values())
-      .map(
-        (c) => `
-        <div class="pointer-events-none absolute z-20 flex items-center gap-1" style="left:${Math.round(c.x * 100)}%;top:${Math.round(c.y * 100)}%">
-          <span class="h-2.5 w-2.5 rotate-45 rounded-xs" style="background:${escapeHtml(c.color)}"></span>
-          <span class="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white" style="background:${escapeHtml(c.color)}">${escapeHtml(c.userName)}</span>
-        </div>
-      `
-      )
-      .join("");
-  }
-
   const realtime = new RealtimeClient(
     {
       onConnectChange(connected) {
@@ -331,55 +255,15 @@ export function initWorkspace(): void {
       },
       onRoomState(snapshot) {
         presenceMembers = snapshot.presence;
-        collabDoc = snapshot.doc;
-        canvasBoard = snapshot.canvas ?? createEmptyBoard();
-        chatMessages = snapshot.chat;
-        peerCursors.clear();
         renderPresence();
-        renderChat();
-        if (state.activeTab === "canvas" && mountedFlowCanvas) {
-          mountedFlowCanvas.setBoard(canvasBoard);
-        } else if (state.activeTab === "doc" || state.activeTab === "canvas") {
-          renderCenterWorkspace();
-        }
       },
       onPresenceUpdate(members) {
         presenceMembers = members;
         renderPresence();
       },
-      onCursorUpdate(cursor) {
-        peerCursors.set(cursor.socketId, {
-          userName: cursor.userName,
-          color: cursor.color,
-          x: cursor.x,
-          y: cursor.y,
-        });
-        renderPeerCursors();
-      },
-      onDocSync(doc) {
-        collabDoc = applyDocSync(collabDoc, doc);
-        const editor = document.getElementById("collab-doc-editor") as HTMLTextAreaElement | null;
-        const meta = document.getElementById("collab-doc-meta");
-        if (editor && editor.value !== collabDoc.content) {
-          editor.value = collabDoc.content;
-        }
-        if (meta) {
-          meta.textContent = `Auto-saved · v${collabDoc.version} by ${collabDoc.updatedBy}`;
-        }
-      },
-      onCanvasSync(canvas) {
-        canvasBoard = canvas;
-        if (state.activeTab === "canvas") {
-          if (mountedFlowCanvas) {
-            mountedFlowCanvas.setBoard(canvasBoard);
-          } else {
-            renderCenterWorkspace();
-          }
-        }
-      },
-      onChatMessage(message) {
-        chatMessages = appendChatMessage(chatMessages, message);
-        renderChat();
+      onTasksUpdated(payload) {
+        void refreshCourses();
+        showToast(`${payload.updatedBy} updated the to-do list`);
       },
     },
     { userName: "Student", initials: "ST" }
@@ -625,7 +509,6 @@ export function initWorkspace(): void {
   }
 
   function renderCenterWorkspace(): void {
-    unmountFlowCanvas();
     if (isInitialLoading && courses.length === 0) {
       centerHeaderEl!.innerHTML = `
         <div class="skeleton-bar h-4 w-48"></div>
@@ -710,14 +593,14 @@ export function initWorkspace(): void {
           : "bg-[#f1f3f7] text-[#475569]";
 
     const tabs: Array<{ id: WorkspaceTab; label: string }> = [
-      { id: "rubric", label: "Rubric & Tasks" },
+      { id: "rubric", label: "Tasks & Rubric" },
       { id: "brief", label: "Brief & Specs" },
-      { id: "doc", label: "Live Doc" },
-      { id: "canvas", label: "Canvas" },
     ];
 
     const sprintTasks = assignment.sprintTasks ?? [];
     const completedCount = sprintTasks.filter((t) => t.completed).length;
+    const progressPct =
+      sprintTasks.length > 0 ? Math.round((completedCount / sprintTasks.length) * 100) : 0;
 
     const tabsHtml = tabs
       .map((tab) => {
@@ -770,9 +653,15 @@ export function initWorkspace(): void {
 
       tabPanelHtml = `
         <div class="space-y-3 rounded-xl border border-[#e2e8f0] bg-white p-5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-[#0f172a]">Sprint Tasks</h2>
-            <span class="tabular-nums rounded bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">${completedCount} / ${sprintTasks.length} complete</span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold text-[#0f172a]">Synced Group To-Do List</h2>
+              <span class="rounded-full bg-[#eef2ff] px-2 py-0.5 text-[10px] font-semibold text-[#4338ca]">Live Synced</span>
+            </div>
+            <span class="tabular-nums rounded bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">${completedCount} / ${sprintTasks.length} complete (${progressPct}%)</span>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#f1f5f9]">
+            <div class="h-full bg-[#4338ca] transition-all duration-300" style="width:${progressPct}%"></div>
           </div>
           <div class="space-y-1.5">${tasksListHtml}</div>
           <form id="inline-task-form" class="flex flex-wrap gap-2 pt-1">
@@ -828,49 +717,6 @@ export function initWorkspace(): void {
             </button>
           </div>
         </form>
-      `;
-    } else if (state.activeTab === "doc") {
-      tabPanelHtml = `
-        <div class="flex items-center justify-between">
-          <p class="text-xs font-medium text-[#475569]">Real-Time Collaborative Document</p>
-          <span id="collab-doc-meta" class="font-mono-code rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Auto-saved · v${collabDoc.version} by ${escapeHtml(collabDoc.updatedBy)}</span>
-        </div>
-        <textarea
-          id="collab-doc-editor"
-          rows="14"
-          placeholder="Start drafting your team spec, architecture notes, or consensus proof here…"
-          class="font-mono-code w-full rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-xs text-[#0f172a] focus:border-[#4338ca] focus:bg-white focus:outline-none"
-        >${escapeHtml(collabDoc.content)}</textarea>
-      `;
-    } else if (state.activeTab === "canvas") {
-      tabPanelHtml = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="rounded-full bg-[#ecfdf5] px-2.5 py-0.5 text-[10px] font-semibold text-[#047857]">Architecture Board · React Flow + Socket.io</span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" data-action="canvas-load-raft" class="rounded-lg border border-[#c7d2fe] bg-[#eef2ff] px-2.5 py-1 text-xs font-semibold text-[#4338ca] hover:bg-white">
-              Load Raft Template
-            </button>
-            <button type="button" data-action="canvas-export-svg" class="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1 text-xs font-medium text-[#0f172a] hover:bg-[#f8fafc]">
-              Export SVG
-            </button>
-            <button type="button" data-action="canvas-clear" class="rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1 text-xs font-medium text-[#475569] hover:bg-[#f8fafc]">
-              Clear
-            </button>
-          </div>
-        </div>
-
-        <div id="figma-canvas-viewport" class="relative h-[460px] overflow-hidden rounded-xl border border-[#e2e8f0] bg-[#f8fafc]">
-          <div id="react-flow-mount" class="h-full w-full"></div>
-          <div id="canvas-cursors-layer" class="pointer-events-none absolute inset-0 z-10"></div>
-        </div>
-
-        <div class="mx-auto flex w-fit items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-1.5 shadow-xs backdrop-blur-xs">
-          <button type="button" data-action="canvas-add-node" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#0f172a] hover:bg-[#f1f5f9]">+ Node</button>
-          <button type="button" data-action="canvas-add-sticky" class="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#0f172a] hover:bg-[#f1f5f9]">+ Sticky</button>
-          <span class="px-2 text-[10px] text-[#64748b]">Drag handles to connect · Scroll to zoom</span>
-        </div>
       `;
     } else {
       const bars = parsedBrief
@@ -1073,6 +919,7 @@ export function initWorkspace(): void {
         ]);
         assignment.sprintTasks = [...(assignment.sprintTasks ?? []), ...created];
         saveCachedCourses(window.localStorage, courses);
+        realtime.notifyTasksUpdated();
         showToast("Sprint task added");
         renderCenterWorkspace();
       } catch (err) {
@@ -1081,41 +928,6 @@ export function initWorkspace(): void {
         setButtonBusy(submitBtn, false);
       }
     });
-
-    const docEditor = document.getElementById("collab-doc-editor") as HTMLTextAreaElement | null;
-    let docTimer: number | undefined;
-    docEditor?.addEventListener("input", () => {
-      collabDoc = { ...collabDoc, content: docEditor.value };
-      if (docTimer) window.clearTimeout(docTimer);
-      docTimer = window.setTimeout(() => {
-        realtime.sendDocUpdate(docEditor.value);
-      }, 180);
-    });
-
-    const mountEl = document.getElementById("react-flow-mount");
-    const viewport = document.getElementById("figma-canvas-viewport");
-    if (mountEl && viewport) {
-      renderPeerCursors();
-      viewport.addEventListener("pointermove", (ev) => {
-        const rect = viewport.getBoundingClientRect();
-        realtime.sendCursor(
-          Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
-          Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height))
-        );
-      });
-
-      const token = ++flowMountToken;
-      void import("../lib/flowCanvas.js").then(({ mountFlowCanvas }) => {
-        if (token !== flowMountToken || !mountEl.isConnected) return;
-        mountedFlowCanvas = mountFlowCanvas(mountEl, {
-          initialBoard: canvasBoard,
-          onBoardChange: (nextBoard) => {
-            canvasBoard = nextBoard;
-            realtime.sendCanvasUpdate(nextBoard);
-          },
-        });
-      });
-    }
 
     const briefForm = document.getElementById("brief-parser-form") as HTMLFormElement | null;
     briefForm?.addEventListener("submit", async (e) => {
@@ -1256,7 +1068,6 @@ export function initWorkspace(): void {
     renderCenterWorkspace();
     renderSchedulePane();
     renderPresence();
-    renderChat();
     renderByokBadge();
     realtime.joinRoom(state.selectedAssignmentId);
   }
@@ -1839,12 +1650,16 @@ export function initWorkspace(): void {
         task.completed = nextCompleted;
         saveCachedCourses(window.localStorage, courses);
         renderCenterWorkspace();
-        void updateSprintTask(taskId, { completed: nextCompleted }).catch((err) => {
-          task.completed = !nextCompleted;
-          saveCachedCourses(window.localStorage, courses);
-          renderCenterWorkspace();
-          showToast(err instanceof Error ? err.message : "Failed to update task", "error");
-        });
+        void updateSprintTask(taskId, { completed: nextCompleted })
+          .then(() => {
+            realtime.notifyTasksUpdated();
+          })
+          .catch((err) => {
+            task.completed = !nextCompleted;
+            saveCachedCourses(window.localStorage, courses);
+            renderCenterWorkspace();
+            showToast(err instanceof Error ? err.message : "Failed to update task", "error");
+          });
       }
     } else if (action === "delete-sprint-task" && target.dataset.taskId) {
       const selected = findSelectedContext();
@@ -1854,12 +1669,16 @@ export function initWorkspace(): void {
         selected.assignment.sprintTasks = prev.filter((t) => t.id !== taskId);
         saveCachedCourses(window.localStorage, courses);
         renderCenterWorkspace();
-        void deleteSprintTask(taskId).catch((err) => {
-          selected.assignment.sprintTasks = prev;
-          saveCachedCourses(window.localStorage, courses);
-          renderCenterWorkspace();
-          showToast(err instanceof Error ? err.message : "Failed to delete task", "error");
-        });
+        void deleteSprintTask(taskId)
+          .then(() => {
+            realtime.notifyTasksUpdated();
+          })
+          .catch((err) => {
+            selected.assignment.sprintTasks = prev;
+            saveCachedCourses(window.localStorage, courses);
+            renderCenterWorkspace();
+            showToast(err instanceof Error ? err.message : "Failed to delete task", "error");
+          });
       }
     } else if (action === "save-sprint-tasks" && parsedBrief) {
       const selected = findSelectedContext();
@@ -1882,69 +1701,14 @@ export function initWorkspace(): void {
             ];
             saveCachedCourses(window.localStorage, courses);
             persistState({ ...state, activeTab: "rubric" });
-            showToast(`Saved ${created.length} sprint task(s) to Rubric`);
+            realtime.notifyTasksUpdated();
+            showToast(`Saved ${created.length} sprint task(s) to To-Do List`);
             renderCenterWorkspace();
           })
           .catch((err) => {
             showToast(err instanceof Error ? err.message : "Failed to save tasks", "error");
           })
           .finally(() => setButtonBusy(btn, false));
-      }
-    } else if (action === "canvas-load-raft") {
-      canvasBoard = createRaftSampleBoard();
-      realtime.sendCanvasUpdate(canvasBoard);
-      if (mountedFlowCanvas) {
-        mountedFlowCanvas.setBoard(canvasBoard);
-      } else {
-        renderCenterWorkspace();
-      }
-    } else if (action === "canvas-add-node") {
-      const idx = canvasBoard.nodes.length + 1;
-      canvasBoard = addNode(canvasBoard, {
-        title: `Node ${idx} · Worker`,
-        badge: "INFO",
-        line1: "Status: Active",
-        line2: "Latency: 12ms",
-        x: 60 + ((idx * 40) % 420),
-        y: 60 + ((idx * 30) % 200),
-      });
-      realtime.sendCanvasUpdate(canvasBoard);
-      if (mountedFlowCanvas) {
-        mountedFlowCanvas.setBoard(canvasBoard);
-      } else {
-        renderCenterWorkspace();
-      }
-    } else if (action === "canvas-add-sticky") {
-      const idx = canvasBoard.stickies.length + 1;
-      canvasBoard = addSticky(canvasBoard, {
-        text: `Team note #${idx}: verify edge cases`,
-        isAi: false,
-        x: 120 + ((idx * 35) % 360),
-        y: 220,
-      });
-      realtime.sendCanvasUpdate(canvasBoard);
-      if (mountedFlowCanvas) {
-        mountedFlowCanvas.setBoard(canvasBoard);
-      } else {
-        renderCenterWorkspace();
-      }
-    } else if (action === "canvas-export-svg") {
-      const svg = exportBoardToSvg(canvasBoard);
-      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "synqronize-canvas.svg";
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast("Exported SVG");
-    } else if (action === "canvas-clear") {
-      canvasBoard = createEmptyBoard();
-      realtime.sendCanvasUpdate(canvasBoard);
-      if (mountedFlowCanvas) {
-        mountedFlowCanvas.setBoard(canvasBoard);
-      } else {
-        renderCenterWorkspace();
       }
     } else if (action === "rebalance-sprint" && parsedBrief) {
       const members = parseTeamMembersInput(teamMembersRaw);
@@ -1959,51 +1723,6 @@ export function initWorkspace(): void {
         .catch((err) => {
           showToast(err instanceof Error ? err.message : "Re-balance failed", "error");
         });
-    } else if (action === "catch-up") {
-      const selected = findSelectedContext();
-      const cardEl = document.getElementById("catch-up-card");
-      if (!selected || !cardEl) return;
-      void fetchCatchUpSummary(
-        {
-          assignmentTitle: selected.assignment.title,
-          docContent: collabDoc.content,
-          messages: chatMessages.map((m) => ({
-            author: m.author,
-            text: m.text,
-            createdAt: m.createdAt,
-          })),
-        },
-        buildByokRequestHeaders(byokConfig)
-      )
-        .then((summary) => {
-          cardEl.innerHTML = `
-            <div class="flex items-start justify-between gap-2">
-              <div class="font-semibold text-[#6d28d9]">✦ ${escapeHtml(summary.headline)}</div>
-              <button type="button" data-action="close-catch-up" class="text-[#6d28d9]">✕</button>
-            </div>
-            ${
-              summary.keyDecisions.length
-                ? `<div class="mt-1"><strong>Decisions:</strong> ${escapeHtml(summary.keyDecisions.join(" · "))}</div>`
-                : ""
-            }
-            ${
-              summary.actionItems.length
-                ? `<div class="mt-0.5"><strong>Actions:</strong> ${escapeHtml(summary.actionItems.join(" · "))}</div>`
-                : ""
-            }
-            ${
-              summary.blockers.length
-                ? `<div class="mt-0.5 text-[#b91c1c]"><strong>Blockers:</strong> ${escapeHtml(summary.blockers.join(" · "))}</div>`
-                : ""
-            }
-          `;
-          cardEl.classList.remove("hidden");
-        })
-        .catch((err) => {
-          showToast(err instanceof Error ? err.message : "Catch-up failed", "error");
-        });
-    } else if (action === "close-catch-up") {
-      document.getElementById("catch-up-card")?.classList.add("hidden");
     } else if (action === "byok-settings") {
       openModal({ kind: "byok-settings" });
     } else if (action === "manage-members") {
@@ -2222,15 +1941,6 @@ export function initWorkspace(): void {
       // Service worker registration optional in unsupported contexts
     });
   }
-
-  document.getElementById("chat-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const input = document.getElementById("chat-input") as HTMLInputElement | null;
-    const text = input?.value.trim() ?? "";
-    if (!text) return;
-    realtime.sendChat(text);
-    if (input) input.value = "";
-  });
 
   async function enterWorkspace(user: AuthUser): Promise<void> {
     currentUser = user;

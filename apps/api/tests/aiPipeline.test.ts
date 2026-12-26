@@ -139,18 +139,5 @@ describe("AI Brief, Workload & Catch-Up REST API", () => {
       });
     expect(splitRes.status).toBe(200);
     expect(splitRes.body.memberLoads).toEqual({ Syahmi: 4, Aina: 4 });
-
-    const badCatchUp = await request(app).post("/api/ai/catch-up").send({});
-    expect(badCatchUp.status).toBe(400);
-
-    const catchUpRes = await request(app)
-      .post("/api/ai/catch-up")
-      .send({
-        assignmentTitle: "Raft Consensus Lab",
-        messages: [{ author: "Syahmi", text: "TODO: finish leader election" }],
-      });
-    expect(catchUpRes.status).toBe(200);
-    expect(catchUpRes.body.headline).toContain("Raft Consensus Lab");
-    expect(catchUpRes.body.actionItems.length).toBeGreaterThanOrEqual(1);
   });
 });

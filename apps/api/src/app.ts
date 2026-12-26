@@ -5,7 +5,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createVercelAiGenerator,
-  generateCatchUpSummary,
   parseAndSplitBrief,
   splitWorkloadFairly,
   type AiGenerator,
@@ -1288,58 +1287,6 @@ export function createApp(deps: AppDeps = {}): Express {
     }
 
     res.status(200).json(splitWorkloadFairly(tasks, teamMembers));
-  });
-
-  app.post("/api/ai/catch-up", async (req, res, next) => {
-    try {
-      const assignmentTitle =
-        typeof req.body?.assignmentTitle === "string"
-          ? req.body.assignmentTitle.trim()
-          : "";
-      if (!assignmentTitle) {
-        res.status(400).json({ error: "assignmentTitle is required." });
-        return;
-      }
-
-      const docContent =
-        typeof req.body?.docContent === "string" ? req.body.docContent : undefined;
-      const messages = Array.isArray(req.body?.messages)
-        ? req.body.messages.filter(
-            (m: unknown): m is { author: string; text: string; createdAt?: string } =>
-              Boolean(m) &&
-              typeof (m as { author?: unknown }).author === "string" &&
-              typeof (m as { text?: unknown }).text === "string"
-          )
-        : [];
-
-      const userId = requireAuth
-        ? resolveAuthUser(req).id
-        : typeof req.headers["x-user-id"] === "string" && req.headers["x-user-id"].trim()
-          ? req.headers["x-user-id"].trim()
-          : "default-user";
-
-      const resolved = await resolveByokCredentials(req.headers, userId, byokStore);
-      const generator =
-        deps.aiGenerator ??
-        (resolved.apiKey
-          ? aiGeneratorFactory({
-              provider: resolved.provider,
-              apiKey: resolved.apiKey,
-              model: resolved.model,
-            })
-          : null);
-
-      const summary = await generateCatchUpSummary(
-        { assignmentTitle, docContent, messages },
-        generator
-      );
-      res.status(200).json({
-        ...summary,
-        keySource: summary.mode === "ai" ? resolved.keySource : "heuristic",
-      });
-    } catch (err) {
-      next(err);
-    }
   });
 
   const webDistDir = path.resolve(__dirname, "../../web/dist");

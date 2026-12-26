@@ -115,7 +115,7 @@ describe("workspaceState", () => {
       selectedAssignmentId: "a2",
       expandedCourseIds: ["c1"],
       expandedTopicIds: ["t1"],
-      activeTab: "doc" as const,
+      activeTab: "brief" as const,
       activeMobilePane: "schedule" as const,
       leftPaneCollapsed: true,
     };

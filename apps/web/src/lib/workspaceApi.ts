@@ -301,21 +301,6 @@ export function rebalanceWorkload(input: {
   );
 }
 
-export function fetchCatchUpSummary(
-  input: {
-    assignmentTitle: string;
-    docContent?: string;
-    messages?: Array<{ author: string; text: string; createdAt?: string }>;
-  },
-  headers?: Record<string, string>
-): Promise<CatchUpSummaryDto> {
-  return requestJson<CatchUpSummaryDto>("/api/ai/catch-up", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(input),
-  });
-}
-
 export interface ByokKeyMetadataDto {
   provider: "openai" | "google";
   maskedKey: string;

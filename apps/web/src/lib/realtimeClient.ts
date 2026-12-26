@@ -1,26 +1,11 @@
 import { io, type Socket } from "socket.io-client";
-import type { CanvasBoardState } from "./canvasBoard.js";
-import type {
-  ChatMessage,
-  CollabDocState,
-  PresenceMember,
-  RoomSnapshot,
-} from "./collabState.js";
+import type { PresenceMember, RoomSnapshot } from "./collabState.js";
 
 export interface RealtimeHandlers {
   onConnectChange?: (connected: boolean) => void;
   onRoomState?: (snapshot: RoomSnapshot) => void;
   onPresenceUpdate?: (members: PresenceMember[]) => void;
-  onCursorUpdate?: (cursor: {
-    socketId: string;
-    userName: string;
-    color: string;
-    x: number;
-    y: number;
-  }) => void;
-  onDocSync?: (doc: CollabDocState) => void;
-  onCanvasSync?: (canvas: CanvasBoardState) => void;
-  onChatMessage?: (message: ChatMessage) => void;
+  onTasksUpdated?: (payload: { roomId: string; updatedBy: string }) => void;
 }
 
 export class RealtimeClient {
@@ -70,41 +55,10 @@ export class RealtimeClient {
     );
 
     this.socket.on(
-      "cursor:update",
-      (payload: {
-        roomId: string;
-        socketId: string;
-        userName: string;
-        color: string;
-        x: number;
-        y: number;
-      }) => {
+      "tasks:updated",
+      (payload: { roomId: string; updatedBy: string }) => {
         if (payload.roomId === this.activeRoomId) {
-          handlers.onCursorUpdate?.(payload);
-        }
-      }
-    );
-
-    this.socket.on("doc:sync", (payload: { roomId: string; doc: CollabDocState }) => {
-      if (payload.roomId === this.activeRoomId) {
-        handlers.onDocSync?.(payload.doc);
-      }
-    });
-
-    this.socket.on(
-      "canvas:sync",
-      (payload: { roomId: string; canvas: CanvasBoardState }) => {
-        if (payload.roomId === this.activeRoomId) {
-          handlers.onCanvasSync?.(payload.canvas);
-        }
-      }
-    );
-
-    this.socket.on(
-      "chat:message",
-      (payload: { roomId: string; message: ChatMessage }) => {
-        if (payload.roomId === this.activeRoomId) {
-          handlers.onChatMessage?.(payload.message);
+          handlers.onTasksUpdated?.(payload);
         }
       }
     );
@@ -136,39 +90,11 @@ export class RealtimeClient {
     }
   }
 
-  sendDocUpdate(content: string): void {
+  notifyTasksUpdated(): void {
     if (!this.activeRoomId) return;
-    this.socket.emit("doc:update", {
+    this.socket.emit("tasks:notify", {
       roomId: this.activeRoomId,
-      content,
       userName: this.userName,
-    });
-  }
-
-  sendCanvasUpdate(canvas: CanvasBoardState): void {
-    if (!this.activeRoomId) return;
-    this.socket.emit("canvas:update", {
-      roomId: this.activeRoomId,
-      canvas,
-    });
-  }
-
-  sendCursor(x: number, y: number): void {
-    if (!this.activeRoomId) return;
-    this.socket.emit("cursor:move", {
-      roomId: this.activeRoomId,
-      x,
-      y,
-    });
-  }
-
-  sendChat(text: string): void {
-    if (!this.activeRoomId) return;
-    this.socket.emit("chat:send", {
-      roomId: this.activeRoomId,
-      text,
-      author: this.userName,
-      initials: this.initials,
     });
   }
 }
