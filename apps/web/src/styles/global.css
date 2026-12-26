@@ -27,3 +27,7 @@ body {
 .font-mono-code {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
+
+#workspace-shell {
+  transition: grid-template-columns 150ms ease;
+}

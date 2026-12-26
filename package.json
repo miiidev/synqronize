@@ -9,7 +9,7 @@
     "dev:api": "npm run dev --workspace=@synqronize/api",
     "dev:web": "npm run dev --workspace=@synqronize/web",
     "build": "npm run build --workspace=@synqronize/web && npm run build --workspace=@synqronize/api",
-    "test": "npm run test --workspace=@synqronize/api",
+    "test": "npm run test --workspace=@synqronize/api && npm run test --workspace=@synqronize/web",
     "typecheck": "npm run typecheck --workspace=@synqronize/api && npm run typecheck --workspace=@synqronize/web",
     "db:generate": "npm run db:generate --workspace=@synqronize/api"
   }
