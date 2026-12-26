@@ -5,79 +5,79 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 <BaseLayout title="Synqronize — Brief-First Project Autopilot">
   <!-- Hard Sign-In Wall (Neon Auth) -->
   <div id="auth-gate" class="flex min-h-dvh bg-[#ffffff]">
-    <div id="auth-loading" class="m-auto flex items-center gap-2.5 rounded-xl border border-[#e5e7eb] bg-white px-5 py-3.5 text-xs font-medium text-[#4b5563]">
-      <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-[#3b49df]"></span>
+    <div id="auth-loading" class="m-auto flex items-center gap-2.5 rounded-lg border border-[#e8e6e1] bg-white px-5 py-3.5 text-[13px] font-medium text-[#5c5b57]">
+      <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-[#141413]"></span>
       <span>Checking your session…</span>
     </div>
 
     <!-- Split Sign-In & Team Invite Wall -->
     <div id="auth-split-shell" class="hidden w-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-      <div class="hidden flex-col justify-between border-r border-[#e5e7eb] bg-[#f7f8fa] px-12 py-12 lg:flex xl:px-16">
+      <div class="hidden flex-col justify-between border-r border-[#e8e6e1] bg-[#f7f6f3] px-12 py-12 lg:flex xl:px-16">
         <div class="flex items-center gap-2.5">
-          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#3b49df] text-sm font-bold text-white">
+          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#141413] text-[15px] font-bold text-white">
             S
           </div>
-          <span class="text-lg font-bold tracking-tight text-[#111827]">Synqronize</span>
+          <span class="text-lg font-bold tracking-tight text-[#141413]">Synqronize</span>
         </div>
 
         <div class="my-auto max-w-lg space-y-6 py-8">
           <div class="space-y-3">
-            <h2 class="text-3xl font-bold leading-tight tracking-tight text-[#111827]">
-              Drop a brief. Get a fair team gameplan in seconds.
+            <h2 class="font-display text-[34px] leading-tight text-[#141413]">
+              Drop a brief. Leave with a fair team plan.
             </h2>
-            <p class="text-sm leading-relaxed text-[#4b5563]">
+            <p class="text-[15px] leading-relaxed text-[#5c5b57]">
               Upload any assignment PDF or rubric screenshot. Synqronize extracts deliverables, balances tasks fairly across teammates, and flags deadline collisions automatically.
             </p>
           </div>
 
           <div class="space-y-3">
-            <div class="flex items-start gap-3.5 rounded-xl border border-[#e5e7eb] bg-white p-4">
-              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-semibold text-[#3b49df]">1</span>
+            <div class="flex items-start gap-3.5 rounded-lg border border-[#e8e6e1] bg-white p-4">
+              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f1f0ec] text-[13px] font-semibold text-[#141413]">1</span>
               <div>
-                <p class="text-xs font-semibold text-[#111827]">Drop your assignment brief</p>
-                <p class="mt-0.5 text-xs text-[#4b5563]">PDF, screenshot, or pasted rubric—AI extracts title, weight, due date &amp; deliverables.</p>
+                <p class="text-[13px] font-semibold text-[#141413]">Drop your assignment brief</p>
+                <p class="mt-0.5 text-[13px] text-[#5c5b57]">PDF, screenshot, or pasted rubric—AI extracts title, weight, due date &amp; deliverables.</p>
               </div>
             </div>
-            <div class="flex items-start gap-3.5 rounded-xl border border-[#e5e7eb] bg-white p-4">
-              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-semibold text-[#3b49df]">2</span>
+            <div class="flex items-start gap-3.5 rounded-lg border border-[#e8e6e1] bg-white p-4">
+              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f1f0ec] text-[13px] font-semibold text-[#141413]">2</span>
               <div>
-                <p class="text-xs font-semibold text-[#111827]">Balance workload fairly</p>
-                <p class="mt-0.5 text-xs text-[#4b5563]">Add teammates by name, review the fairness bar, and launch with one invite link.</p>
+                <p class="text-[13px] font-semibold text-[#141413]">Balance workload fairly</p>
+                <p class="mt-0.5 text-[13px] text-[#5c5b57]">Add teammates by name, review the fairness bar, and launch with one invite link.</p>
               </div>
             </div>
-            <div class="flex items-start gap-3.5 rounded-xl border border-[#e5e7eb] bg-white p-4">
-              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-xs font-semibold text-[#3b49df]">3</span>
+            <div class="flex items-start gap-3.5 rounded-lg border border-[#e8e6e1] bg-white p-4">
+              <span class="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f1f0ec] text-[13px] font-semibold text-[#141413]">3</span>
               <div>
-                <p class="text-xs font-semibold text-[#111827]">Execute without deadline collisions</p>
-                <p class="mt-0.5 text-xs text-[#4b5563]">Live task sync, persisted rubric checklist, team links, and Google Calendar export.</p>
+                <p class="text-[13px] font-semibold text-[#141413]">Execute without deadline collisions</p>
+                <p class="mt-0.5 text-[13px] text-[#5c5b57]">Live task sync, persisted rubric checklist, team links, and Google Calendar export.</p>
               </div>
             </div>
           </div>
         </div>
 
-        <p class="text-xs font-medium text-[#64748b]">
+        <p class="text-[13px] font-medium text-[#75736d]">
           Built for university study teams · Offline-ready PWA · AES-256-GCM BYOK AI
         </p>
       </div>
 
       <div class="flex items-center justify-center bg-white p-4 sm:p-8">
-        <div id="auth-card" class="hidden w-full max-w-md rounded-xl border border-[#e5e7eb] bg-white p-6 sm:p-7">
+        <div id="auth-card" class="hidden w-full max-w-md rounded-lg border border-[#e8e6e1] bg-white p-6 sm:p-7">
           <div class="flex items-center gap-2.5">
-            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#3b49df] text-sm font-bold text-white lg:hidden">
+            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#141413] text-[15px] font-bold text-white lg:hidden">
               S
             </div>
             <div>
-              <h1 class="text-lg font-bold tracking-tight text-[#111827]">Sign in to Synqronize</h1>
-              <p class="text-xs text-[#4b5563]">Brief-first project autopilot for study teams</p>
+              <h1 class="text-lg font-bold tracking-tight text-[#141413]">Sign in to Synqronize</h1>
+              <p class="text-[13px] text-[#5c5b57]">Brief-first project autopilot for study teams</p>
             </div>
           </div>
 
-          <div id="auth-invite-banner" class="mt-4 hidden rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3.5 py-2.5 text-xs text-[#2e3bc4]"></div>
+          <div id="auth-invite-banner" class="mt-4 hidden rounded-lg border border-[#d6d3cb] bg-[#f1f0ec] px-3.5 py-2.5 text-[13px] text-[#2f2e2b]"></div>
 
           <button
             id="auth-google-btn"
             type="button"
-            class="mt-5 flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#e5e7eb] bg-white px-4 py-2.5 text-xs font-semibold text-[#111827] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
+            class="mt-5 flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#e8e6e1] bg-white px-4 py-2.5 text-[13px] font-semibold text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]"
           >
             <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
@@ -88,53 +88,53 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             <span>Continue with Google</span>
           </button>
 
-          <div class="my-4 flex items-center gap-3 text-[11px] text-[#64748b]">
-            <div class="h-px flex-1 bg-[#e5e7eb]"></div>
+          <div class="my-4 flex items-center gap-3 text-[12px] text-[#75736d]">
+            <div class="h-px flex-1 bg-[#e8e6e1]"></div>
             <span>or continue with email</span>
-            <div class="h-px flex-1 bg-[#e5e7eb]"></div>
+            <div class="h-px flex-1 bg-[#e8e6e1]"></div>
           </div>
 
-          <div class="grid grid-cols-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] p-0.5 text-xs">
+          <div class="grid grid-cols-2 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-0.5 text-[13px]">
             <button
               type="button"
               data-auth-mode="signin"
-              class="rounded-md bg-white py-1.5 font-semibold text-[#111827] shadow-2xs"
+              class="rounded-md bg-white py-1.5 font-semibold text-[#141413] shadow-2xs"
             >
               Sign In
             </button>
             <button
               type="button"
               data-auth-mode="signup"
-              class="rounded-md py-1.5 font-medium text-[#4b5563] hover:text-[#111827]"
+              class="rounded-md py-1.5 font-medium text-[#5c5b57] hover:text-[#141413]"
             >
               Create Account
             </button>
           </div>
 
           <form id="auth-form" class="mt-4 space-y-3.5">
-            <label id="auth-name-field" class="hidden block text-xs">
-              <span class="font-medium text-[#4b5563]">Full Name</span>
+            <label id="auth-name-field" class="hidden block text-[13px]">
+              <span class="font-medium text-[#5c5b57]">Full Name</span>
               <input
                 name="name"
                 type="text"
                 autocomplete="name"
                 placeholder="e.g. Syahmi J."
-                class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+                class="mt-1 w-full rounded-lg border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none"
               />
             </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Email</span>
+            <label class="block text-[13px]">
+              <span class="font-medium text-[#5c5b57]">Email</span>
               <input
                 name="email"
                 type="email"
                 required
                 autocomplete="email"
                 placeholder="you@university.edu"
-                class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+                class="mt-1 w-full rounded-lg border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none"
               />
             </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Password</span>
+            <label class="block text-[13px]">
+              <span class="font-medium text-[#5c5b57]">Password</span>
               <input
                 name="password"
                 type="password"
@@ -142,14 +142,14 @@ import BaseLayout from "../layouts/BaseLayout.astro";
                 minlength="8"
                 autocomplete="current-password"
                 placeholder="Minimum 8 characters"
-                class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
+                class="mt-1 w-full rounded-lg border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none"
               />
             </label>
-            <p id="auth-error" class="hidden rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-2 text-xs text-[#be123c]"></p>
+            <p id="auth-error" class="hidden rounded-lg border border-[#f3d0d0] bg-[#fcecec] px-3 py-2 text-[13px] text-[#9e2a2b]"></p>
             <button
               id="auth-submit-btn"
               type="submit"
-              class="w-full rounded-lg bg-[#3b49df] py-2.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
+              class="w-full rounded-lg bg-[#141413] py-2.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]"
             >
               Sign In
             </button>
@@ -161,7 +161,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
   <!-- v3 2-Pane App Shell (248px Left Rail + 1fr Main Canvas) -->
   <div id="app-shell-container" class="hidden h-dvh flex-col overflow-x-hidden bg-white">
-    <div id="offline-banner" class="hidden border-b border-[#fde68a] bg-[#fef3c7] px-4 py-1.5 text-center text-xs font-medium text-[#b45309]">
+    <div id="offline-banner" class="hidden border-b border-[#efe0b8] bg-[#fbf4e2] px-4 py-1.5 text-center text-[13px] font-medium text-[#8a5a00]">
       Offline mode: viewing cached workspace data. Changes require an active connection.
     </div>
 
@@ -170,57 +170,57 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]"
     >
       <!-- Left Navigation Rail (248px) -->
-      <aside id="pane-left" class="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-[#e5e7eb] bg-[#f7f8fa]">
-        <div class="flex h-14 shrink-0 items-center justify-between border-b border-[#e5e7eb] px-3.5">
-          <div class="flex items-center gap-2">
-            <div class="flex h-6.5 w-6.5 items-center justify-center rounded-md bg-[#3b49df] text-xs font-bold text-white">
+      <aside id="pane-left" class="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-[#e8e6e1] bg-[#f7f6f3]">
+        <div class="flex h-15 shrink-0 items-center justify-between border-b border-[#e8e6e1] px-4">
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-6.5 w-6.5 items-center justify-center rounded-md bg-[#141413] text-[13px] font-bold text-white">
               S
             </div>
-            <span class="text-[15px] font-semibold tracking-tight text-[#111827]">Synqronize</span>
+            <span class="text-[15px] font-semibold tracking-tight text-[#141413]">Synqronize</span>
           </div>
-          <span
-            id="api-health-pill"
-            class="inline-flex items-center gap-1 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]"
-          >
-            Checking
+          <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#75736d]">
+            <span class="h-2 w-2 rounded-full bg-[#245b35]" aria-hidden="true"></span>
+            <span id="api-health-pill" class="font-mono-code">Checking</span>
           </span>
         </div>
 
-        <div class="space-y-1.5 p-3 pb-2">
+        <div class="space-y-2 p-3.5 pb-2">
           <button
             type="button"
             data-action="nav-home"
-            class="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#3b49df] px-3 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
+            class="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#141413] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#2f2e2b]"
           >
             <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M10 4v12M4 10h12" stroke-linecap="round" />
             </svg>
-            <span>New Project (Drop Brief)</span>
+            <span>New Project</span>
           </button>
 
-          <button
-            id="nav-home-btn"
-            type="button"
-            data-action="nav-home"
-            class="flex w-full items-center justify-between rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df]"
-          >
-            <span>Home &amp; Brief Launcher</span>
-          </button>
+          <div class="space-y-0.5 pt-0.5">
+            <button
+              id="nav-home-btn"
+              type="button"
+              data-action="nav-home"
+              class="flex w-full items-center justify-between rounded-md bg-[#eceae4] px-2.5 py-2 text-[14px] font-semibold text-[#141413]"
+            >
+              <span>Home</span>
+            </button>
 
-          <button
-            id="nav-schedule-btn"
-            type="button"
-            data-action="nav-schedule"
-            class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f1f3f7] hover:text-[#111827]"
-          >
-            <span>Schedule &amp; Conflicts</span>
-            <span id="nav-conflict-badge" class="hidden rounded-full bg-[#fff1f2] px-1.5 py-0.5 text-[10px] font-semibold text-[#be123c]"></span>
-          </button>
+            <button
+              id="nav-schedule-btn"
+              type="button"
+              data-action="nav-schedule"
+              class="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[14px] font-medium text-[#5c5b57] hover:bg-[#eceae4]/70 hover:text-[#141413]"
+            >
+              <span>Schedule</span>
+              <span id="nav-conflict-badge" class="font-mono-code hidden rounded-full border border-[#f3d0d0] bg-[#fcecec] px-2 py-0.5 text-[12px] font-medium text-[#9e2a2b]"></span>
+            </button>
+          </div>
         </div>
 
-        <div class="px-3 pb-2">
-          <div class="flex h-8 items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-white px-2.5 text-xs focus-within:border-[#3b49df]">
-            <svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+        <div class="px-3.5 pb-3">
+          <div class="flex h-9 items-center justify-between gap-2 rounded-md border border-[#e8e6e1] bg-white px-2.5 text-[13px] focus-within:border-[#141413]">
+            <svg class="h-3.5 w-3.5 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
               <circle cx="9" cy="9" r="6" />
               <path d="m13.5 13.5 3.5 3.5" stroke-linecap="round" />
             </svg>
@@ -229,20 +229,20 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               type="search"
               placeholder="Search projects…"
               aria-label="Search courses and projects"
-              class="w-full bg-transparent text-xs text-[#111827] placeholder-[#64748b] focus:outline-none"
+              class="w-full bg-transparent text-[13px] text-[#141413] placeholder-[#75736d] focus:outline-none"
             />
           </div>
         </div>
 
-        <nav class="flex-1 overflow-y-auto px-2.5 pb-3 text-xs" aria-label="Projects by course">
-          <div class="mb-2 flex items-center justify-between px-1.5 text-[10px] font-semibold tracking-wider text-[#64748b]">
-            <span>PROJECTS BY COURSE</span>
+        <nav class="flex-1 overflow-y-auto px-3 pb-3 text-[13px]" aria-label="Projects by course">
+          <div class="mb-2 flex items-center justify-between px-1.5 font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">
+            <span>COURSES</span>
             <button
               type="button"
               data-action="new-course"
               title="Add Course"
               aria-label="Add Course"
-              class="inline-flex h-5 w-5 items-center justify-center rounded bg-[#f1f3f7] text-[#4b5563] hover:bg-[#eef0ff] hover:text-[#3b49df]"
+              class="inline-flex h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#eceae4] hover:text-[#141413]"
             >
               <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M10 4v12M4 10h12" stroke-linecap="round" />
@@ -252,12 +252,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           <div id="hierarchy-tree"></div>
         </nav>
 
-        <div class="flex h-14 shrink-0 items-center justify-between border-t border-[#e5e7eb] bg-white px-3.5">
+        <div class="flex h-15 shrink-0 items-center justify-between border-t border-[#e8e6e1] bg-[#f7f6f3] px-3.5">
           <div class="flex min-w-0 items-center gap-2.5">
-            <div id="user-avatar-initials" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[11px] font-bold text-[#3b49df]">
+            <div id="user-avatar-initials" class="font-mono-code flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md bg-[#2563eb] text-[11px] font-semibold text-white">
               SY
             </div>
-            <div id="user-display-name" class="truncate text-[13px] font-semibold text-[#111827]">Signed In</div>
+            <div id="user-display-name" class="truncate text-[14px] font-medium text-[#141413]">Signed In</div>
           </div>
           <button
             id="sidebar-settings-btn"
@@ -265,9 +265,9 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             data-action="open-settings"
             title="Settings"
             aria-label="Settings"
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[#5c5b57] hover:border-[#d6d3cb] hover:text-[#141413]"
           >
-            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
               <circle cx="10" cy="10" r="2.75" />
               <path d="M10 2.5v1.75M10 15.75v1.75M3.75 10H2.5M17.5 10h-1.25M5.4 5.4l1.2 1.2M13.4 13.4l1.2 1.2M14.6 5.4l-1.2 1.2M6.6 13.4l-1.2 1.2" stroke-linecap="round" />
             </svg>
@@ -277,13 +277,13 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
       <!-- Main Canvas (1fr) -->
       <main id="pane-center" class="flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto bg-white">
-        <header class="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-[#e5e7eb] bg-white/95 px-5 backdrop-blur-xs">
-          <div id="center-breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs"></div>
+        <header class="sticky top-0 z-10 flex h-15 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-[#e8e6e1] bg-white/95 px-6 backdrop-blur-xs">
+          <div id="center-breadcrumb" class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-[14px]"></div>
           <div id="center-top-actions" class="flex shrink-0 items-center gap-2">
             <div id="presence-avatars" class="hidden items-center -space-x-1.5 sm:flex"></div>
             <span
               id="presence-pill"
-              class="hidden tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]"
+              class="hidden font-mono-code tabular-nums rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]"
             >
               1 live
             </span>
@@ -292,15 +292,15 @@ import BaseLayout from "../layouts/BaseLayout.astro";
               type="button"
               data-action="manage-members"
               title="Invite Team & Manage Members"
-              class="hidden items-center gap-1 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white"
+              class="hidden items-center gap-1 rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]"
             >
-              Invite Team · 1
+              Invite · 1
             </button>
-            <div id="center-header-extra" class="flex items-center gap-1.5"></div>
+            <div id="center-header-extra" class="flex items-center gap-2"></div>
             <button
               id="toggle-left-pane"
               type="button"
-              class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] lg:inline-flex"
+              class="hidden rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] hover:text-[#141413] lg:inline-flex"
             >
               Hide Sidebar
             </button>
@@ -312,21 +312,21 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </div>
 
     <!-- Mobile Bottom Navigation (< 1024px) -->
-    <nav class="flex shrink-0 border-t border-[#e5e7eb] bg-white lg:hidden" aria-label="Mobile workspace panes">
-      <button type="button" data-mobile-pane="hierarchy" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-[#4b5563]">
+    <nav class="flex shrink-0 border-t border-[#e8e6e1] bg-white lg:hidden" aria-label="Mobile workspace panes">
+      <button type="button" data-mobile-pane="hierarchy" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-medium text-[#5c5b57]">
         <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <path d="M3 5h14M3 10h10M3 15h12" stroke-linecap="round" />
         </svg>
         <span>Projects</span>
       </button>
-      <button type="button" data-mobile-pane="workspace" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-[#3b49df]">
+      <button type="button" data-mobile-pane="workspace" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-semibold text-[#141413]">
         <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <rect x="3" y="3" width="14" height="14" rx="2" />
           <path d="M7 9l2 2 4-4" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
         <span>Workspace</span>
       </button>
-      <button type="button" data-mobile-pane="schedule" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-[#4b5563]">
+      <button type="button" data-mobile-pane="schedule" class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-medium text-[#5c5b57]">
         <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
           <rect x="3" y="4" width="14" height="13" rx="2" />
           <path d="M7 2v3M13 2v3M3 8h14" stroke-linecap="round" />
@@ -339,15 +339,15 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <!-- Accessible CRUD Modal -->
   <div
     id="crud-modal-backdrop"
-    class="fixed inset-0 z-40 hidden items-center justify-center bg-[#111827]/40 p-4 backdrop-blur-[1px]"
+    class="fixed inset-0 z-40 hidden items-center justify-center bg-[#141413]/40 p-4 backdrop-blur-[1px]"
     role="dialog"
     aria-modal="true"
     aria-labelledby="crud-modal-title"
   >
-    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#e5e7eb] bg-white p-5">
-      <div class="flex items-center justify-between border-b border-[#e5e7eb] pb-3">
-        <h2 id="crud-modal-title" class="text-sm font-semibold text-[#111827]">Modal</h2>
-        <button id="crud-modal-close" type="button" aria-label="Close modal" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#4b5563] hover:bg-[#f1f3f7]">
+    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-lg border border-[#e8e6e1] bg-white p-5">
+      <div class="flex items-center justify-between border-b border-[#e8e6e1] pb-3">
+        <h2 id="crud-modal-title" class="text-[15px] font-semibold text-[#141413]">Modal</h2>
+        <button id="crud-modal-close" type="button" aria-label="Close modal" class="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#5c5b57] hover:bg-[#f1f0ec]">
           <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
             <path d="M5 5l10 10M15 5L5 15" stroke-linecap="round" />
           </svg>
@@ -355,12 +355,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       </div>
       <form id="crud-modal-form" class="mt-4 space-y-3">
         <div id="crud-modal-fields" class="space-y-3"></div>
-        <p id="crud-modal-error" class="hidden rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-2 text-xs text-[#be123c]"></p>
+        <p id="crud-modal-error" class="hidden rounded-lg border border-[#f3d0d0] bg-[#fcecec] px-3 py-2 text-[13px] text-[#9e2a2b]"></p>
         <div class="flex justify-end gap-2 pt-2">
-          <button id="crud-modal-cancel" type="button" class="rounded-lg border border-[#e5e7eb] px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f7f8fa]">
+          <button id="crud-modal-cancel" type="button" class="rounded-lg border border-[#e8e6e1] px-3 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:bg-[#f7f6f3]">
             Cancel
           </button>
-          <button id="crud-modal-submit" type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+          <button id="crud-modal-submit" type="submit" class="rounded-lg bg-[#141413] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]">
             Save
           </button>
         </div>

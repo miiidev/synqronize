@@ -17,6 +17,11 @@ import {
   type PresenceMember,
 } from "../lib/collabState.js";
 import { extractBriefFileClient } from "../lib/docExtract.js";
+import {
+  buildMemberColorMap,
+  getMemberColor,
+  memberSelectStyle,
+} from "../lib/memberColors.js";
 import { RealtimeClient } from "../lib/realtimeClient.js";
 import {
   computeWorkloadPercentages,
@@ -198,12 +203,12 @@ function toDatetimeLocalValue(iso: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-const ICON_CHEVRON_DOWN = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHEVRON_RIGHT = `<svg class="h-3.5 w-3.5 shrink-0 text-[#64748b]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_DOWN = `<svg class="h-3.5 w-3.5 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHEVRON_RIGHT = `<svg class="h-3.5 w-3.5 shrink-0 text-[#75736d]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_PLUS = `<svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>`;
 const ICON_EDIT = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3L13.5 3.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_TRASH = `<svg class="h-3 w-3" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 6h10M8 6V4h4v2M7 6v10h6V6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#0f766e]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON_CHECK = `<svg class="h-3.5 w-3.5 shrink-0 text-[#245b35]" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10.5l3.5 3.5L15 7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICON_SPARKLES = `<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M10 3l1.5 4.5L16 9l-4.5 1.5L10 15l-1.5-4.5L4 9l4.5-1.5L10 3z" stroke-linejoin="round"/></svg>`;
 
 export function initWorkspace(): void {
@@ -450,7 +455,7 @@ export function initWorkspace(): void {
         scorePct,
         gapHours,
         label: `${scorePct}% Fair`,
-        badgeClass: "bg-[#ecfdf5] text-[#0f766e] border-[#a7f3d0]",
+        badgeClass: "bg-[#edf5ee] text-[#245b35] border-[#d2e5d5]",
       };
     }
     if (scorePct >= 60) {
@@ -458,14 +463,14 @@ export function initWorkspace(): void {
         scorePct,
         gapHours,
         label: `${scorePct}% Skewed · ${gapHours}h gap`,
-        badgeClass: "bg-[#fef3c7] text-[#b45309] border-[#fde68a]",
+        badgeClass: "bg-[#fbf4e2] text-[#8a5a00] border-[#efe0b8]",
       };
     }
     return {
       scorePct,
       gapHours,
       label: `${scorePct}% Unbalanced · ${gapHours}h gap`,
-      badgeClass: "bg-[#fff1f2] text-[#be123c] border-[#fecdd3]",
+      badgeClass: "bg-[#fcecec] text-[#9e2a2b] border-[#f3d0d0]",
     };
   }
 
@@ -527,8 +532,8 @@ export function initWorkspace(): void {
     toastEl.textContent = message;
     toastEl.className =
       tone === "error"
-        ? "fixed bottom-16 right-4 z-50 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2 text-xs font-medium text-[#be123c] shadow-sm lg:bottom-4"
-        : "fixed bottom-16 right-4 z-50 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3.5 py-2 text-xs font-medium text-[#3b49df] shadow-sm lg:bottom-4";
+        ? "fixed bottom-16 right-4 z-50 rounded-lg border border-[#f3d0d0] bg-[#fcecec] px-3.5 py-2 text-[13px] font-medium text-[#9e2a2b] shadow-sm lg:bottom-4"
+        : "fixed bottom-16 right-4 z-50 rounded-lg border border-[#d6d3cb] bg-[#f1f0ec] px-3.5 py-2 text-[13px] font-medium text-[#141413] shadow-sm lg:bottom-4";
     toastEl.classList.remove("hidden");
     if (toastTimer) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
@@ -561,20 +566,30 @@ export function initWorkspace(): void {
       pill.textContent = formatPresenceLabel(presenceMembers.length, socketConnected);
       pill.className = showPresence
         ? socketConnected
-          ? "tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]"
-          : "tabular-nums rounded-full bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-semibold text-[#4b5563]"
+          ? "font-mono-code tabular-nums rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]"
+          : "font-mono-code tabular-nums rounded-full border border-[#e8e6e1] bg-[#f1f0ec] px-2.5 py-0.5 text-[12px] font-medium text-[#5c5b57]"
         : "hidden";
     }
     if (avatars) {
       if (!showPresence) {
         avatars.innerHTML = "";
       } else {
+        const selected = findSelectedContext();
+        const rosterNames = selected
+          ? [
+              ...(selected.course.members?.map((m) => m.name) ?? []),
+              ...(selected.assignment.sprintTasks?.map((t) => t.assignee) ?? []),
+              ...presenceMembers.map((p) => p.userName),
+            ]
+          : presenceMembers.map((p) => p.userName);
+        const colorMap = buildMemberColorMap(rosterNames);
         avatars.innerHTML = presenceMembers
           .slice(0, 4)
-          .map(
-            (m) =>
-              `<span title="${escapeHtml(m.userName)}" class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-[9px] font-bold text-white" style="background:${escapeHtml(m.color)}">${escapeHtml(m.initials)}</span>`
-          )
+          .map((m) => {
+            const mc = getMemberColor(colorMap, m.userName);
+            const bg = mc.solid !== "#A8A6A0" ? mc.solid : m.color;
+            return `<span title="${escapeHtml(m.userName)}" class="font-mono-code inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[11px] font-semibold text-white" style="background:${escapeHtml(bg)}">${escapeHtml(m.initials)}</span>`;
+          })
           .join("");
       }
     }
@@ -610,27 +625,27 @@ export function initWorkspace(): void {
     if (homeBtn) {
       const active = activeView === "home" || activeView === "studio";
       homeBtn.className = active
-        ? "flex w-full items-center justify-between rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df]"
-        : "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f1f3f7] hover:text-[#111827]";
+        ? "flex w-full items-center justify-between rounded-md bg-[#eceae4] px-2.5 py-2 text-[14px] font-semibold text-[#141413]"
+        : "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[14px] font-medium text-[#5c5b57] hover:bg-[#eceae4]/70 hover:text-[#141413]";
     }
     if (schedBtn) {
       const active = activeView === "schedule";
       schedBtn.className = active
-        ? "flex w-full items-center justify-between rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-xs font-semibold text-[#3b49df]"
-        : "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f1f3f7] hover:text-[#111827]";
+        ? "flex w-full items-center justify-between rounded-md bg-[#eceae4] px-2.5 py-2 text-[14px] font-semibold text-[#141413]"
+        : "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[14px] font-medium text-[#5c5b57] hover:bg-[#eceae4]/70 hover:text-[#141413]";
     }
     if (gearBtn) {
       gearBtn.className =
         activeView === "settings"
-          ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]"
-          : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#eef0ff] hover:text-[#3b49df]";
+          ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#d6d3cb] bg-[#eceae4] text-[#141413]"
+          : "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#e8e6e1] bg-white text-[#5c5b57] hover:border-[#d6d3cb] hover:text-[#141413]";
     }
 
     const conflictSummary = detectAssignmentConflicts(courses);
     const navBadge = document.getElementById("nav-conflict-badge");
     if (navBadge) {
       if (conflictSummary.conflicts.length > 0) {
-        navBadge.textContent = `${conflictSummary.conflicts.length} Conflict${conflictSummary.conflicts.length === 1 ? "" : "s"}`;
+        navBadge.textContent = String(conflictSummary.conflicts.length);
         navBadge.classList.remove("hidden");
       } else {
         navBadge.classList.add("hidden");
@@ -700,8 +715,8 @@ export function initWorkspace(): void {
             ? state.activeMobilePane !== "hierarchy" && activeView !== "schedule"
             : state.activeMobilePane === "hierarchy";
       btn.className = active
-        ? "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold text-[#3b49df]"
-        : "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-[#4b5563]";
+        ? "flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-semibold text-[#141413]"
+        : "flex flex-1 flex-col items-center gap-0.5 py-2 text-[12px] font-medium text-[#5c5b57]";
     });
 
     const toggleLeftBtn = document.getElementById("toggle-left-pane");
@@ -729,15 +744,15 @@ export function initWorkspace(): void {
 
     if (courses.length === 0) {
       treeContainerEl!.innerHTML = `
-        <div class="rounded-xl border border-dashed border-[#c7cefa] bg-white p-3.5 text-center">
-          <p class="text-xs font-semibold text-[#111827]">No courses yet</p>
-          <p class="mt-1 text-[11px] text-[#4b5563]">Drop a brief on Home or load a sample course.</p>
+        <div class="rounded-lg border border-dashed border-[#d6d3cb] bg-white p-3.5 text-center">
+          <p class="text-[13px] font-semibold text-[#141413]">No courses yet</p>
+          <p class="mt-1 text-[12px] text-[#5c5b57]">Drop a brief on Home or load a sample course.</p>
           <div class="mt-3 flex flex-col gap-1.5">
-            <button type="button" data-action="seed-sample" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#3b49df] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#2e3bc4]">
+            <button type="button" data-action="seed-sample" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#141413] px-2.5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#2f2e2b]">
               ${ICON_SPARKLES}
               <span>Load Sample Course</span>
             </button>
-            <button type="button" data-action="new-course" class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#111827] hover:bg-[#f7f8fa]">
+            <button type="button" data-action="new-course" class="rounded-lg border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141413] hover:bg-[#f7f6f3]">
               + Add Course
             </button>
           </div>
@@ -748,8 +763,8 @@ export function initWorkspace(): void {
 
     if (visibleCourses.length === 0) {
       treeContainerEl!.innerHTML = `
-        <div class="rounded-lg border border-[#e5e7eb] bg-white p-3 text-center text-xs text-[#4b5563]">
-          No matches for "<span class="font-semibold text-[#111827]">${escapeHtml(searchQuery)}</span>"
+        <div class="rounded-lg border border-[#e8e6e1] bg-white p-3 text-center text-[13px] text-[#5c5b57]">
+          No matches for "<span class="font-semibold text-[#141413]">${escapeHtml(searchQuery)}</span>"
         </div>
       `;
       return;
@@ -764,7 +779,7 @@ export function initWorkspace(): void {
         const assignmentsHtml = courseExpanded
           ? courseAssignments.length === 0
             ? `<div class="py-1 pl-5">
-                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[11px] font-medium text-[#3b49df] hover:underline">+ Add project</button>
+                <button type="button" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="text-[12px] font-medium text-[#141413] hover:underline">+ Add project</button>
                </div>`
             : `<div class="mt-0.5 space-y-0.5 pl-4">${courseAssignments
                 .map((assignment) => {
@@ -773,26 +788,26 @@ export function initWorkspace(): void {
                   const dueLabel = formatShortDue(assignment.dueAt);
                   const statusBadge =
                     assignment.status === "DONE"
-                      ? ICON_CHECK
+                      ? `<span class="font-mono-code text-[12px] font-semibold text-[#245b35]">✓</span>`
                       : dueLabel
-                        ? `<span class="tabular-nums rounded-full border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(dueLabel)}</span>`
-                        : `<span class="font-mono-code text-[10px] text-[#64748b]">${assignment.weightPct}%</span>`;
+                        ? `<span class="font-mono-code shrink-0 text-[12px] text-[#75736d]">${escapeHtml(dueLabel)}</span>`
+                        : `<span class="font-mono-code shrink-0 text-[12px] text-[#75736d]">${assignment.weightPct}%</span>`;
 
                   return `
-                    <div class="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 ${
+                    <div class="group flex items-center justify-between gap-1.5 rounded-md px-2.5 py-1.5 ${
                       isSelected
-                        ? "border border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
-                        : "text-[#4b5563] hover:bg-[#f1f3f7]"
+                        ? "bg-[#eceae4] font-semibold text-[#141413]"
+                        : "text-[#5c5b57] hover:bg-[#eceae4]/60 hover:text-[#141413]"
                     }">
                       <button
                         type="button"
                         data-action="select-assignment"
                         data-id="${escapeHtml(assignment.id)}"
-                        class="flex-1 truncate text-left text-xs"
+                        class="flex-1 truncate text-left text-[13px]"
                       >
                         ${escapeHtml(assignment.title)}
                       </button>
-                      <div class="flex items-center gap-1">
+                      <div class="flex shrink-0 items-center gap-1">
                         ${statusBadge}
                         <button
                           type="button"
@@ -801,7 +816,7 @@ export function initWorkspace(): void {
                           data-action="delete-assignment"
                           data-id="${escapeHtml(assignment.id)}"
                           data-label="${escapeHtml(assignment.title)}"
-                          class="hidden rounded p-0.5 text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex"
+                          class="hidden rounded p-0.5 text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] group-hover:inline-flex"
                         >${ICON_TRASH}</button>
                       </div>
                     </div>
@@ -811,23 +826,23 @@ export function initWorkspace(): void {
           : "";
 
         return `
-          <div class="space-y-1">
-            <div class="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1.5 hover:bg-[#f1f3f7]">
+          <div class="space-y-0.5">
+            <div class="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1.5 hover:bg-[#eceae4]/50">
               <button
                 type="button"
                 data-action="toggle-course"
                 data-id="${escapeHtml(course.id)}"
-                class="flex flex-1 items-center gap-1.5 truncate text-left font-semibold text-[#111827]"
+                class="flex flex-1 items-center gap-1.5 truncate text-left text-[12px]"
               >
                 ${courseExpanded ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT}
-                <span class="font-mono-code rounded bg-[#f1f3f7] px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(course.code)}</span>
-                <span class="truncate">${escapeHtml(course.title)}</span>
+                <span class="font-mono-code font-semibold text-[#5c5b57]">${escapeHtml(course.code)}</span>
+                <span class="truncate text-[#75736d]">${escapeHtml(course.title)}</span>
               </button>
               <div class="flex items-center gap-0.5">
-                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="hidden rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#3b49df] hover:bg-[#eef0ff] group-hover:inline-block">Team</button>
-                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#3b49df] opacity-70 hover:bg-[#eef0ff] hover:opacity-100">${ICON_PLUS}</button>
-                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#4b5563] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
-                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c] group-hover:inline-flex">${ICON_TRASH}</button>
+                <button type="button" title="Team members" data-action="manage-members" data-course-id="${escapeHtml(course.id)}" class="hidden rounded px-1.5 py-0.5 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec] group-hover:inline-block">Team</button>
+                <button type="button" title="Add project" aria-label="Add project" data-action="new-assignment" data-course-id="${escapeHtml(course.id)}" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#141413] opacity-70 hover:bg-[#f1f0ec] hover:opacity-100">${ICON_PLUS}</button>
+                <button type="button" title="Edit course" aria-label="Edit course" data-action="edit-course" data-id="${escapeHtml(course.id)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#5c5b57] hover:bg-white group-hover:inline-flex">${ICON_EDIT}</button>
+                <button type="button" title="Delete course" aria-label="Delete course" data-action="delete-course" data-id="${escapeHtml(course.id)}" data-label="${escapeHtml(`${course.code} ${course.title}`)}" class="hidden h-5 w-5 items-center justify-center rounded text-[#75736d] hover:bg-[#fcecec] hover:text-[#9e2a2b] group-hover:inline-flex">${ICON_TRASH}</button>
               </div>
             </div>
             ${assignmentsHtml}
@@ -853,11 +868,15 @@ export function initWorkspace(): void {
       : "Smart Split · Add AI Key";
 
     centerHeaderEl!.innerHTML = `
-      <span class="text-sm font-semibold text-[#111827]">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
+      <span class="text-[14px] font-medium text-[#5c5b57]">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
-        <button type="button" data-action="open-settings" id="byok-status-badge" class="rounded-full border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">
+        <button type="button" data-action="open-settings" id="byok-status-badge" class="font-mono-code rounded-full border ${
+          byokConfig.serverHasKey
+            ? "border-[#d2e5d5] bg-[#edf5ee] text-[#245b35]"
+            : "border-[#e8e6e1] bg-[#f7f6f3] text-[#5c5b57]"
+        } px-3 py-1 text-[12px] font-medium hover:bg-white">
           ${escapeHtml(aiLabel)}
         </button>
       `;
@@ -883,17 +902,17 @@ export function initWorkspace(): void {
     const projectsGridHtml =
       allProjects.length === 0
         ? `
-          <div class="rounded-xl border border-dashed border-[#e5e7eb] bg-[#f7f8fa] p-6 text-center text-xs text-[#4b5563]">
-            <p class="font-semibold text-[#111827]">No group projects yet</p>
-            <p class="mt-1">Drop a brief above to launch your first project, or load a sample Distributed Systems workspace.</p>
-            <button type="button" data-action="seed-sample" class="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+          <div class="rounded-lg border border-dashed border-[#d6d3cb] bg-[#f7f6f3] p-8 text-center text-[14px] text-[#5c5b57]">
+            <p class="font-semibold text-[#141413]">No group projects yet</p>
+            <p class="mt-1 text-[13px]">Drop a brief above to launch your first project, or load a sample Distributed Systems workspace.</p>
+            <button type="button" data-action="seed-sample" class="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb]">
               ${ICON_SPARKLES}
               <span>Load Sample Course</span>
             </button>
           </div>
         `
         : `
-          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             ${allProjects
               .map(({ course, assignment }) => {
                 const tasks = assignment.sprintTasks ?? [];
@@ -903,34 +922,49 @@ export function initWorkspace(): void {
                 const relDue = formatRelativeDue(assignment.dueAt);
                 const duePill =
                   assignment.status === "DONE"
-                    ? `<span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Done ✓</span>`
+                    ? `<span class="font-mono-code rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]">Done</span>`
                     : hasConflict
-                      ? `<span class="rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Conflict · ${escapeHtml(relDue)}</span>`
+                      ? `<span class="font-mono-code rounded-full border border-[#f3d0d0] bg-[#fcecec] px-2.5 py-0.5 text-[12px] font-medium text-[#9e2a2b]">Conflict · ${escapeHtml(relDue)}</span>`
                       : relDue
-                        ? `<span class="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309]">${escapeHtml(relDue)}</span>`
-                        : `<span class="rounded-full bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-medium text-[#4b5563]">No due date</span>`;
+                        ? `<span class="font-mono-code rounded-full border border-[#efe0b8] bg-[#fbf4e2] px-2.5 py-0.5 text-[12px] font-medium text-[#8a5a00]">${escapeHtml(relDue)}</span>`
+                        : `<span class="font-mono-code rounded-full border border-[#e8e6e1] bg-[#f7f6f3] px-2.5 py-0.5 text-[12px] font-medium text-[#5c5b57]">No due date</span>`;
+
+                const projRoster = Array.from(
+                  new Set([
+                    ...(course.members?.map((m) => m.name) ?? []),
+                    ...tasks.map((t) => t.assignee).filter((a) => a && a !== "Unassigned"),
+                  ])
+                );
+                const projColors = buildMemberColorMap(projRoster);
+                const memberDotsHtml = projRoster
+                  .slice(0, 6)
+                  .map((name) => {
+                    const mc = getMemberColor(projColors, name);
+                    return `<span title="${escapeHtml(name)}" class="inline-block h-2.5 w-2.5 rounded-full" style="background:${mc.solid}"></span>`;
+                  })
+                  .join("");
 
                 return `
                   <button
                     type="button"
                     data-action="select-assignment"
                     data-id="${escapeHtml(assignment.id)}"
-                    class="flex flex-col justify-between rounded-xl border border-[#e5e7eb] bg-white p-4 text-left hover:border-[#c7cefa] hover:bg-[#f7f8fa]"
+                    class="flex flex-col justify-between rounded-lg border border-[#e8e6e1] bg-white p-5 text-left hover:border-[#d6d3cb] hover:bg-[#f7f6f3]/60"
                   >
-                    <div class="w-full space-y-2">
+                    <div class="w-full space-y-2.5">
                       <div class="flex items-center justify-between gap-2">
-                        <span class="font-mono-code rounded bg-[#f1f3f7] px-1.5 py-0.5 text-[10px] font-medium text-[#4b5563]">${escapeHtml(course.code)}</span>
+                        <span class="font-mono-code text-[12px] font-medium text-[#5c5b57]">${escapeHtml(course.code)}</span>
                         ${duePill}
                       </div>
-                      <h3 class="truncate text-sm font-semibold text-[#111827]">${escapeHtml(assignment.title)}</h3>
+                      <h3 class="line-clamp-2 text-[15px] font-semibold leading-snug text-[#141413]">${escapeHtml(assignment.title)}</h3>
                     </div>
-                    <div class="mt-3 w-full space-y-1.5">
-                      <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
-                        <div class="h-full bg-[#3b49df]" style="width:${pct}%"></div>
+                    <div class="mt-5 w-full space-y-2.5">
+                      <div class="h-1 w-full overflow-hidden rounded-full bg-[#eceae4]">
+                        <div class="h-full ${assignment.status === "DONE" || pct === 100 ? "bg-[#245b35]" : "bg-[#141413]"}" style="width:${pct}%"></div>
                       </div>
-                      <div class="flex items-center justify-between text-[11px] text-[#64748b]">
-                        <span class="tabular-nums">${done} / ${tasks.length} tasks (${pct}%)</span>
-                        <span>${course.members?.length ?? 1} member${(course.members?.length ?? 1) === 1 ? "" : "s"}</span>
+                      <div class="flex items-center justify-between text-[12px] text-[#5c5b57]">
+                        <span class="font-mono-code tabular-nums">${done} / ${tasks.length} tasks</span>
+                        <span class="flex items-center gap-1">${memberDotsHtml || `${course.members?.length ?? 1}m`}</span>
                       </div>
                     </div>
                   </button>
@@ -941,75 +975,75 @@ export function initWorkspace(): void {
         `;
 
     centerBodyEl!.innerHTML = `
-      <div class="mx-auto max-w-4xl space-y-7 p-6 sm:p-8">
-        <!-- Hero Brief Launcher Card -->
-        <form id="home-brief-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-6 sm:p-7">
-          <div>
-            <h1 class="text-xl font-bold text-[#111827] sm:text-2xl">Start a group project from your assignment brief</h1>
-            <p class="mt-1 text-xs text-[#4b5563]">Drop a PDF or rubric screenshot. Synqronize extracts deliverables, deadlines, and splits tasks fairly across your team.</p>
+      <div class="mx-auto max-w-[860px] space-y-9 px-6 py-9 sm:px-10">
+        <!-- Editorial Hero Heading -->
+        <div class="space-y-2">
+          <h1 class="font-display text-[30px] leading-tight text-[#141413] sm:text-[32px]">Drop a brief. Leave with a fair team plan.</h1>
+          <p class="text-[14px] text-[#5c5b57]">Upload any assignment PDF, Word brief, or rubric. Synqronize extracts deliverables, deadlines, and balances workload fairly.</p>
+        </div>
+
+        <!-- Unified Flat Brief Composer -->
+        <form id="home-brief-form" class="overflow-hidden rounded-lg border border-[#e8e6e1] bg-white">
+          <div class="p-4 sm:p-5">
+            <label class="brief-dropzone block cursor-pointer rounded-md p-6 text-center sm:p-7">
+              <span class="font-mono-code inline-block text-[12px] font-semibold tracking-wider text-[#75736d]">PDF · DOCX · SCREENSHOT</span>
+              <span class="mt-2 block text-[15px] font-semibold text-[#141413]">Drop your assignment brief here, or click to browse</span>
+              <span class="mt-1 block text-[13px] text-[#5c5b57]">Extracts title, due date, weight %, rubric checklist, and balanced tasks automatically</span>
+              <input id="home-brief-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="mx-auto mt-3.5 block w-full max-w-xs text-[13px] text-[#5c5b57] file:mr-2.5 file:rounded-md file:border file:border-[#e8e6e1] file:bg-white file:px-3 file:py-1.5 file:text-[13px] file:font-medium file:text-[#141413] hover:file:border-[#d6d3cb]" />
+            </label>
           </div>
 
-          <label class="brief-dropzone block cursor-pointer rounded-xl p-5 text-center sm:p-6">
-            <span class="inline-block rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#3b49df]">PDF · SCREENSHOT · RUBRIC TEXT</span>
-            <span class="mt-2 block text-sm font-semibold text-[#111827]">Drop your assignment brief here, or click to browse</span>
-            <span class="mt-0.5 block text-xs text-[#64748b]">AI extracts title, due date, grading weight, rubric checklist &amp; balanced tasks</span>
-            <input id="home-brief-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="mx-auto mt-3 block w-full max-w-xs text-xs text-[#4b5563] file:mr-2.5 file:rounded-md file:border-0 file:bg-[#eef0ff] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#3b49df] hover:file:bg-white" />
-          </label>
-
-          <textarea
-            id="home-brief-text"
-            name="briefText"
-            rows="3"
-            placeholder="Or paste assignment brief, rubric criteria, weight %, or milestones directly…"
-            class="w-full rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
-          ></textarea>
-
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span class="font-medium text-[#64748b]">Try a sample:</span>
-            <button type="button" data-action="fill-sample-brief" data-sample-id="raft" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
-              Raft Consensus Lab
-            </button>
-            <button type="button" data-action="fill-sample-brief" data-sample-id="ml" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
-              ML Fraud Detection
-            </button>
-            <button type="button" data-action="fill-sample-brief" data-sample-id="hci" class="rounded-full border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-0.5 font-medium text-[#4b5563] hover:border-[#c7cefa] hover:bg-[#eef0ff] hover:text-[#3b49df]">
-              HCI Heuristic Eval
-            </button>
+          <div class="border-t border-[#e8e6e1]">
+            <textarea
+              id="home-brief-text"
+              name="briefText"
+              rows="3"
+              placeholder="Or paste assignment brief, rubric criteria, weight %, or milestones directly…"
+              class="block w-full resize-none bg-white px-5 py-3.5 text-[13px] text-[#141413] placeholder-[#75736d] focus:outline-none"
+            ></textarea>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-              <label class="flex min-w-0 max-w-full items-center gap-2 text-xs">
-                <span class="shrink-0 font-medium text-[#4b5563]">Course:</span>
-                <select id="home-course-select" name="courseId" class="min-w-0 max-w-full flex-1 truncate rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-1.5 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none sm:max-w-[260px]">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[#e8e6e1] bg-[#fbfbfa] px-5 py-3">
+            <div class="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+              <label class="flex min-w-0 max-w-full items-center gap-2 text-[13px]">
+                <span class="shrink-0 text-[#75736d]">Course:</span>
+                <select id="home-course-select" name="courseId" class="min-w-0 max-w-full flex-1 truncate rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none sm:max-w-[220px]">
                   ${courseOptionsHtml}
                 </select>
               </label>
               <button
                 type="button"
                 data-action="new-blank-project"
-                class="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
+                class="text-[13px] font-medium text-[#5c5b57] hover:text-[#141413]"
               >
-                + Blank Project
+                + Blank
               </button>
+              <span class="hidden text-[#d6d3cb] sm:inline">·</span>
+              <div class="flex flex-wrap items-center gap-2 font-mono-code text-[12px] text-[#75736d]">
+                <span>Try:</span>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="raft" class="hover:text-[#141413] hover:underline">Raft</button>
+                <span>·</span>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="ml" class="hover:text-[#141413] hover:underline">ML</button>
+                <span>·</span>
+                <button type="button" data-action="fill-sample-brief" data-sample-id="hci" class="hover:text-[#141413] hover:underline">HCI</button>
+              </div>
             </div>
             <button
               type="submit"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
+              class="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#2f2e2b]"
             >
-              ${ICON_SPARKLES}
-              <span>Analyze Brief &amp; Build Gameplan →</span>
+              <span>Build Gameplan →</span>
             </button>
           </div>
         </form>
 
         <!-- Active Group Projects -->
-        <section class="space-y-3">
+        <section class="space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-[#111827]">Active Group Projects (${allProjects.length})</h2>
+            <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">ACTIVE PROJECTS · ${allProjects.length}</h2>
             ${
               conflictSummary.conflicts.length > 0
-                ? `<button type="button" data-action="nav-schedule" class="rounded-full bg-[#fff1f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#be123c] hover:underline">${conflictSummary.conflicts.length} deadline overlap${conflictSummary.conflicts.length === 1 ? "" : "s"} →</button>`
+                ? `<button type="button" data-action="nav-schedule" class="font-mono-code rounded-full border border-[#f3d0d0] bg-[#fcecec] px-3 py-0.5 text-[12px] font-medium text-[#9e2a2b] hover:bg-white">${conflictSummary.conflicts.length} deadline overlap${conflictSummary.conflicts.length === 1 ? "" : "s"} →</button>`
                 : ""
             }
           </div>
@@ -1136,22 +1170,23 @@ export function initWorkspace(): void {
     manageMembersBtn?.classList.remove("inline-flex");
 
     centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code text-[#64748b]">New Project</span>
-      <span class="text-[#cbd5e1]">/</span>
-      <span class="truncate font-semibold text-[#111827]">Review AI Gameplan (${escapeHtml(studioDraft.fileName)})</span>
+      <span class="font-mono-code text-[#75736d]">New Project</span>
+      <span class="text-[#d6d3cb]">/</span>
+      <span class="truncate font-semibold text-[#141413]">Review AI Gameplan (${escapeHtml(studioDraft.fileName)})</span>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
-        <button type="button" data-action="nav-home" class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:bg-[#f7f8fa]">
+        <button type="button" data-action="nav-home" class="rounded-lg border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:bg-[#f7f6f3]">
           ← Re-upload
         </button>
-        <button type="button" data-action="launch-studio-project" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+        <button type="button" data-action="launch-studio-project" class="rounded-lg bg-[#141413] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]">
           Launch Project &amp; Copy Invite Link →
         </button>
       `;
     }
 
     const bars = computeWorkloadPercentages(studioDraft.parsed.memberLoads);
+    const studioColorMap = buildMemberColorMap(studioDraft.teamMembers);
     const courseOptionsHtml = courses
       .map(
         (c) =>
@@ -1162,14 +1197,14 @@ export function initWorkspace(): void {
     const memberChipsHtml = studioDraft.teamMembers
       .map((m, idx) => {
         const isYou = currentUser && isSamePerson(m, currentUser.name);
+        const mc = getMemberColor(studioColorMap, m);
         return `
-          <span class="inline-flex items-center gap-1.5 rounded-full border ${
-            isYou ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#111827]"
-          } px-2.5 py-1 text-[11px] font-semibold">
-            <span>${escapeHtml(getInitials(m))} · ${escapeHtml(m)}${isYou ? " (You)" : ""}</span>
+          <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium" style="background:${mc.bg};border:1px solid ${mc.border};color:${mc.fg}">
+            <span class="h-2 w-2 shrink-0 rounded-full" style="background:${mc.solid}"></span>
+            <span>${escapeHtml(m)}${isYou ? " (You)" : ""}</span>
             ${
               studioDraft!.teamMembers.length > 1
-                ? `<button type="button" data-action="studio-remove-member" data-index="${idx}" class="text-[#64748b] hover:text-[#be123c]" aria-label="Remove member">✕</button>`
+                ? `<button type="button" data-action="studio-remove-member" data-index="${idx}" class="ml-0.5 opacity-70 hover:opacity-100" aria-label="Remove member">×</button>`
                 : ""
             }
           </span>
@@ -1178,23 +1213,28 @@ export function initWorkspace(): void {
       .join("");
 
     const barsHtml = bars
-      .map(
-        (b) => `
-        <div class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] p-3 text-xs">
-          <div class="flex items-center justify-between font-semibold text-[#111827]">
-            <span>${escapeHtml(b.name)}</span>
-            <span class="font-mono-code text-[11px] text-[#3b49df]">${b.hours}h (${b.pct}%)</span>
+      .map((b) => {
+        const mc = getMemberColor(studioColorMap, b.name);
+        return `
+        <div class="min-w-0 rounded-md border border-[#e8e6e1] bg-white p-3.5 text-[13px]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex min-w-0 items-center gap-2 font-semibold text-[#141413]">
+              <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${mc.solid}"></span>
+              <span class="truncate">${escapeHtml(b.name)}</span>
+            </span>
+            <span class="font-mono-code shrink-0 text-[12px] text-[#5c5b57]">${b.hours}h (${b.pct}%)</span>
           </div>
-          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#e5e7eb]">
-            <div class="h-full bg-[#3b49df]" style="width:${b.pct}%"></div>
+          <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#eceae4]">
+            <div class="h-full rounded-full" style="width:${b.pct}%;background:${mc.solid}"></div>
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join("");
 
     const tasksHtml = studioDraft.parsed.tasks
       .map((t, idx) => {
+        const mc = getMemberColor(studioColorMap, t.assignee);
         const ownerOpts = studioDraft!.teamMembers
           .map(
             (m) =>
@@ -1202,13 +1242,13 @@ export function initWorkspace(): void {
           )
           .join("");
         return `
-          <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-2.5 text-xs">
-            <span class="min-w-0 flex-1 truncate font-medium text-[#111827]">${escapeHtml(t.title)}</span>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <select data-action="studio-reassign-task" data-index="${idx}" class="rounded-md border border-[#c7cefa] bg-[#eef0ff] px-2 py-0.5 text-[11px] font-semibold text-[#3b49df] focus:outline-none">
+          <div class="flex min-w-0 items-center justify-between gap-3 border-b border-[#e8e6e1] py-3 text-[14px]">
+            <span class="min-w-0 flex-1 truncate font-medium text-[#141413]">${escapeHtml(t.title)}</span>
+            <div class="flex shrink-0 items-center gap-2.5">
+              <select data-action="studio-reassign-task" data-index="${idx}" class="member-select" style="${memberSelectStyle(mc)}">
                 ${ownerOpts}
               </select>
-              <span class="font-mono-code rounded border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] text-[#4b5563]">${t.estimatedHours}h</span>
+              <span class="font-mono-code w-10 text-right text-[12px] text-[#75736d]">${t.estimatedHours}h</span>
             </div>
           </div>
         `;
@@ -1218,77 +1258,84 @@ export function initWorkspace(): void {
     const rubricHtml = studioDraft.rubricItems
       .map(
         (r, idx) => `
-        <div class="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-3 py-2 text-xs">
-          <span class="min-w-0 flex-1 break-words text-[#111827]">${escapeHtml(r.text)}</span>
-          <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="shrink-0 text-[#64748b] hover:text-[#be123c]">✕</button>
+        <div class="flex min-w-0 items-start justify-between gap-2.5 border-b border-[#e8e6e1] py-2.5 text-[13px]">
+          <span class="min-w-0 flex-1 break-words leading-relaxed text-[#141413]">${escapeHtml(r.text)}</span>
+          <button type="button" data-action="studio-remove-rubric" data-index="${idx}" class="shrink-0 text-[#75736d] hover:text-[#9e2a2b]" aria-label="Remove deliverable">×</button>
         </div>
       `
       )
       .join("");
 
+    const totalStudioHours = Math.round(
+      studioDraft.parsed.tasks.reduce((sum, t) => sum + (t.estimatedHours || 0), 0) * 10
+    ) / 10;
+
     centerBodyEl!.innerHTML = `
-      <div class="mx-auto max-w-5xl space-y-5 p-6">
-        <!-- Metadata Strip -->
-        <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="mx-auto max-w-[1080px] space-y-6 px-6 py-8 sm:px-9">
+        <!-- Clean Document Header -->
+        <section class="space-y-3 border-b border-[#e8e6e1] pb-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <input
               id="studio-title-input"
               type="text"
               value="${escapeHtml(studioDraft.title)}"
-              class="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold text-[#111827] hover:border-[#e5e7eb] hover:bg-white focus:border-[#3b49df] focus:bg-white focus:outline-none"
+              class="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[24px] font-semibold tracking-tight text-[#141413] hover:border-[#e8e6e1] focus:border-[#141413] focus:outline-none"
             />
-            <span class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[10px] font-semibold text-[#3b49df]">
+            <span class="font-mono-code rounded-full border border-[#d0e2f5] bg-[#edf4fc] px-3 py-1 text-[12px] font-medium text-[#1d5689]">
               ${studioDraft.parsed.mode === "ai" ? "Extracted by AI" : "Smart Split"}
             </span>
           </div>
-          <div class="flex flex-wrap items-center gap-2.5 text-xs">
-            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
-              <span class="text-[#64748b]">Course</span>
-              <select id="studio-course-select" class="bg-transparent font-semibold text-[#111827] focus:outline-none">${courseOptionsHtml}</select>
+          <div class="flex flex-wrap items-center gap-2.5 text-[12px]">
+            <label class="flex items-center gap-2 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-1.5">
+              <span class="text-[#75736d]">Course</span>
+              <select id="studio-course-select" class="font-mono-code bg-transparent font-medium text-[#141413] focus:outline-none">${courseOptionsHtml}</select>
             </label>
-            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
-              <span class="text-[#64748b]">Due</span>
-              <input id="studio-due-input" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(studioDraft.dueAt))}" class="bg-transparent font-medium text-[#111827] focus:outline-none" />
+            <label class="flex items-center gap-2 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-1.5">
+              <span class="text-[#75736d]">Due</span>
+              <input id="studio-due-input" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(studioDraft.dueAt))}" class="font-mono-code bg-transparent font-medium text-[#141413] focus:outline-none" />
             </label>
-            <label class="flex items-center gap-1.5 rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1">
-              <span class="text-[#64748b]">Weight</span>
-              <input id="studio-weight-input" type="number" min="0" max="100" value="${studioDraft.weightPct}" class="font-mono-code w-12 bg-transparent font-semibold text-[#111827] focus:outline-none" />
-              <span class="text-[#64748b]">%</span>
+            <label class="flex items-center gap-2 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-1.5">
+              <span class="text-[#75736d]">Weight</span>
+              <input id="studio-weight-input" type="number" min="0" max="100" value="${studioDraft.weightPct}" class="font-mono-code w-12 bg-transparent font-medium text-[#141413] focus:outline-none" />
+              <span class="text-[#75736d]">%</span>
             </label>
           </div>
         </section>
 
         <!-- Group Members & Live Split -->
-        <section class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+        <section class="space-y-4 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-semibold text-[#111827]">Group Members:</span>
+              <span class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM</span>
               ${memberChipsHtml}
-              <form id="studio-add-member-form" class="inline-flex items-center gap-1">
-                <input name="memberName" placeholder="Add teammate…" class="w-28 rounded-lg border border-[#e5e7eb] px-2 py-1 text-xs focus:border-[#3b49df] focus:outline-none" />
-                <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">+ Add</button>
+              <form id="studio-add-member-form" class="inline-flex items-center gap-1.5">
+                <input name="memberName" placeholder="Add teammate…" class="w-32 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                <button type="submit" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#141413] hover:border-[#d6d3cb]">+ Add</button>
               </form>
             </div>
-            <button type="button" data-action="studio-rebalance" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-white">
+            <button type="button" data-action="studio-rebalance" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb]">
               ↻ Auto-Rebalance
             </button>
           </div>
-          <div class="grid gap-2.5 sm:grid-cols-3">${barsHtml}</div>
+          <div class="grid gap-3 sm:grid-cols-3">${barsHtml}</div>
         </section>
 
-        <!-- 2-Column Tasks & Persisted Rubric -->
-        <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <section class="min-w-0 space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
-            <h2 class="text-sm font-semibold text-[#111827]">Proposed Sprint Tasks (${studioDraft.parsed.tasks.length})</h2>
-            <div class="space-y-2">${tasksHtml}</div>
+        <!-- 62/38 Tasks & Persisted Rubric -->
+        <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <section class="min-w-0">
+            <div class="flex items-center justify-between border-b border-[#e8e6e1] pb-3">
+              <h2 class="text-[16px] font-semibold text-[#141413]">Proposed Sprint Tasks (${studioDraft.parsed.tasks.length})</h2>
+              <span class="font-mono-code text-[12px] text-[#75736d]">${totalStudioHours}h TOTAL</span>
+            </div>
+            <div>${tasksHtml}</div>
           </section>
 
-          <section class="min-w-0 space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-5">
-            <div>
-              <h2 class="text-sm font-semibold text-[#111827]">Persisted Rubric Deliverables (${studioDraft.rubricItems.length})</h2>
-              <p class="mt-0.5 text-[11px] text-[#64748b]">Saved directly to your project workspace.</p>
+          <section class="min-w-0 space-y-2 lg:border-l lg:border-[#e8e6e1] lg:pl-7">
+            <div class="pb-1">
+              <h2 class="text-[16px] font-semibold text-[#141413]">Persisted Rubric Deliverables (${studioDraft.rubricItems.length})</h2>
+              <p class="mt-0.5 text-[13px] text-[#75736d]">Saved automatically to your project workspace.</p>
             </div>
-            <div class="space-y-2">${rubricHtml}</div>
+            <div>${rubricHtml}</div>
           </section>
         </div>
       </div>
@@ -1360,18 +1407,18 @@ export function initWorkspace(): void {
     const exportUrl = getIcsExportUrl(assignment.id);
 
     centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code font-medium text-[#64748b]">${escapeHtml(course.code)}</span>
-      <span class="text-[#cbd5e1]">/</span>
-      <span class="truncate font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
+      <span class="font-mono-code font-medium text-[#75736d]">${escapeHtml(course.code)}</span>
+      <span class="text-[#d6d3cb]">/</span>
+      <span class="truncate font-semibold text-[#141413]">${escapeHtml(assignment.title)}</span>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
         ${
           gcalUrl
-            ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] sm:inline-flex">GCal ↗</a>`
+            ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="hidden rounded-lg border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#5c5b57] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] sm:inline-flex">GCal ↗</a>`
             : ""
         }
-        <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="hidden rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] sm:inline-flex">Export .ics</a>
+        <a href="${escapeHtml(exportUrl)}" download="assignment-${escapeHtml(assignment.id)}.ics" class="hidden rounded-lg border border-[#e8e6e1] bg-white px-2.5 py-1 text-[12px] font-medium text-[#5c5b57] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] sm:inline-flex">Export .ics</a>
       `;
     }
 
@@ -1393,24 +1440,6 @@ export function initWorkspace(): void {
       memberStats.set(owner, cur);
     }
 
-    const fairnessCardsHtml = Array.from(memberStats.entries())
-      .map(([name, st]) => {
-        const donePct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
-        const allDone = st.total > 0 && st.done === st.total;
-        return `
-          <div class="min-w-0 rounded-lg border border-[#e5e7eb] bg-white p-2.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <span class="truncate font-semibold text-[#111827]">${escapeHtml(getInitials(name))} · ${escapeHtml(name)}</span>
-              <span class="font-mono-code shrink-0 text-[10px] ${allDone ? "font-semibold text-[#0f766e]" : "text-[#3b49df]"}">${st.hours}h · ${st.done}/${st.total}${allDone ? " ✓" : ""}</span>
-            </div>
-            <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#f1f3f7]">
-              <div class="h-full ${allDone ? "bg-[#0f766e]" : "bg-[#3b49df]"}" style="width:${st.total === 0 ? 0 : Math.max(8, donePct)}%"></div>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-
     const assigneeChoices = Array.from(
       new Set([
         ...(course.members?.map((m) => m.name) ?? []),
@@ -1418,6 +1447,30 @@ export function initWorkspace(): void {
         ...(currentUser ? [currentUser.name] : []),
       ])
     );
+
+    // Zero-collision distinct per-member color map for this project
+    const memberColorMap = buildMemberColorMap(assigneeChoices);
+
+    const workloadBarsHtml = Array.from(memberStats.entries())
+      .map(([name, st]) => {
+        const donePct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
+        const mc = getMemberColor(memberColorMap, name);
+        return `
+          <div class="min-w-0 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 text-[13px]">
+              <span class="flex min-w-0 items-center gap-2 font-medium text-[#141413]">
+                <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${mc.solid}"></span>
+                <span class="truncate">${escapeHtml(name)}</span>
+              </span>
+              <span class="font-mono-code shrink-0 text-[12px] text-[#5c5b57]">${st.hours}h · ${st.done}/${st.total}</span>
+            </div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#eceae4]">
+              <div class="h-full rounded-full" style="width:${st.total === 0 ? 0 : Math.max(10, donePct)}%;background:${mc.solid}"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
 
     const myTasks = currentUser
       ? sprintTasks.filter((t) => isSamePerson(t.assignee, currentUser!.name))
@@ -1432,9 +1485,10 @@ export function initWorkspace(): void {
 
     const tasksListHtml =
       filteredTasks.length === 0
-        ? `<div class="rounded-lg border border-dashed border-[#e5e7eb] bg-[#f7f8fa] px-4 py-6 text-center text-xs text-[#64748b]">No tasks in this view. Add a task below or re-parse your brief PDF.</div>`
+        ? `<div class="border-b border-[#e8e6e1] py-8 text-center text-[13px] text-[#75736d]">No tasks in this view. Add a task below or re-parse your brief PDF.</div>`
         : filteredTasks
             .map((t) => {
+              const mc = getMemberColor(memberColorMap, t.assignee);
               const ownerOpts = Array.from(new Set([...assigneeChoices, t.assignee]))
                 .map(
                   (name) =>
@@ -1442,33 +1496,49 @@ export function initWorkspace(): void {
                 )
                 .join("");
               return `
-                <div class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-3 py-2.5 text-xs hover:border-[#d1d5db]">
-                  <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                <div class="group flex min-w-0 items-center justify-between gap-3 border-b border-[#e8e6e1] py-3 text-[14px] hover:bg-[#f7f6f3]/60">
+                  <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                     <input
                       type="checkbox"
                       data-action="toggle-sprint-task"
                       data-task-id="${escapeHtml(t.id)}"
                       ${t.completed ? "checked" : ""}
-                      class="h-4 w-4 rounded border-[#d1d5db] text-[#3b49df] accent-[#3b49df]"
+                      class="h-4.5 w-4.5 shrink-0 rounded border-[#d6d3cb] accent-[#141413]"
                     />
-                    <span class="truncate font-medium ${t.completed ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(t.title)}</span>
+                    <span class="min-w-0 flex-1 truncate ${t.completed ? "text-[#75736d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(t.title)}</span>
                   </label>
-                  <div class="flex shrink-0 items-center gap-1.5">
+                  <div class="flex shrink-0 items-center gap-2.5">
                     <select
                       data-action="reassign-task"
                       data-task-id="${escapeHtml(t.id)}"
                       aria-label="Task assignee"
-                      class="rounded-md border border-[#c7cefa] bg-[#eef0ff] px-2 py-0.5 text-[11px] font-semibold text-[#3b49df] focus:outline-none"
+                      class="member-select"
+                      style="${memberSelectStyle(mc)}"
                     >
                       ${ownerOpts}
                     </select>
-                    <span class="font-mono-code rounded border border-[#e5e7eb] bg-white px-1.5 py-0.5 text-[10px] text-[#4b5563]">${t.estimatedHours}h</span>
-                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-5 w-5 items-center justify-center rounded text-[#64748b] hover:bg-[#fff1f2] hover:text-[#be123c]">${ICON_TRASH}</button>
+                    <span class="font-mono-code w-10 text-right text-[12px] text-[#75736d]">${t.estimatedHours}h</span>
+                    <button type="button" data-action="delete-sprint-task" data-task-id="${escapeHtml(t.id)}" title="Delete task" aria-label="Delete task" class="inline-flex h-6 w-6 items-center justify-center rounded text-[#75736d] opacity-60 hover:bg-[#fcecec] hover:text-[#9e2a2b] hover:opacity-100">${ICON_TRASH}</button>
                   </div>
                 </div>
               `;
             })
             .join("");
+
+    const linkedReportUrl = findLinkedReportUrl(assignment);
+    const reportAuditEntry = reportAuditByAssignment.get(assignment.id);
+    const isAutoSyncing = reportAutoSyncAssignmentId === assignment.id;
+
+    // Map Live Report audit results onto the single unified Rubric list on the right (no duplication!)
+    const auditByRubricId = new Map<
+      string,
+      { status: "DONE" | "PARTIAL" | "MISSING"; evidence?: string }
+    >();
+    if (reportAuditEntry && reportAuditEntry.audit.wordCount > 0) {
+      for (const rr of reportAuditEntry.audit.rubricResults) {
+        auditByRubricId.set(rr.id, { status: rr.status, evidence: rr.evidence });
+      }
+    }
 
     const rubricItems: RubricItemNode[] = Array.isArray(assignment.rubricItems)
       ? assignment.rubricItems
@@ -1476,19 +1546,37 @@ export function initWorkspace(): void {
     const rubricCheckedCount = rubricItems.filter((r) => r.checked).length;
     const rubricHtml =
       rubricItems.length === 0
-        ? `<p class="text-xs text-[#64748b]">No rubric deliverables yet. Add one below or re-parse a brief PDF.</p>`
+        ? `<p class="py-2 text-[13px] text-[#75736d]">No rubric deliverables yet. Add one below or re-parse a brief PDF.</p>`
         : rubricItems
-            .map(
-              (r) => `
-              <div class="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
-                <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
-                  <input type="checkbox" data-action="toggle-rubric-item" data-rubric-id="${escapeHtml(r.id)}" ${r.checked ? "checked" : ""} class="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-[#d1d5db] accent-[#0f766e]" />
-                  <span class="min-w-0 flex-1 break-words ${r.checked ? "text-[#64748b] line-through" : "text-[#111827]"}">${escapeHtml(r.text)}</span>
-                </label>
-                <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="shrink-0 text-[#64748b] hover:text-[#be123c]" aria-label="Delete deliverable">✕</button>
-              </div>
-            `
-            )
+            .map((r) => {
+              const ev = auditByRubricId.get(r.id);
+              const statusPill = ev
+                ? ev.status === "DONE"
+                  ? `<span class="font-mono-code shrink-0 rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2 py-0.5 text-[12px] font-medium text-[#245b35]">Met</span>`
+                  : ev.status === "PARTIAL"
+                    ? `<span class="font-mono-code shrink-0 rounded-full border border-[#efe0b8] bg-[#fbf4e2] px-2 py-0.5 text-[12px] font-medium text-[#8a5a00]">Partial</span>`
+                    : `<span class="font-mono-code shrink-0 rounded-full border border-[#f3d0d0] bg-[#fcecec] px-2 py-0.5 text-[12px] font-medium text-[#9e2a2b]">Missing</span>`
+                : "";
+              return `
+                <div class="min-w-0 border-b border-[#e8e6e1] py-2.5 text-[13px]">
+                  <div class="flex min-w-0 items-start justify-between gap-2">
+                    <label class="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                      <input type="checkbox" data-action="toggle-rubric-item" data-rubric-id="${escapeHtml(r.id)}" ${r.checked ? "checked" : ""} class="mt-0.5 h-4 w-4 shrink-0 rounded border-[#d6d3cb] accent-[#141413]" />
+                      <span class="min-w-0 flex-1 break-words leading-snug ${r.checked ? "text-[#75736d] line-through" : "font-medium text-[#141413]"}">${escapeHtml(r.text)}</span>
+                    </label>
+                    <div class="flex shrink-0 items-center gap-1.5">
+                      ${statusPill}
+                      <button type="button" data-action="delete-rubric-item" data-rubric-id="${escapeHtml(r.id)}" class="text-[#75736d] hover:text-[#9e2a2b]" aria-label="Delete deliverable">×</button>
+                    </div>
+                  </div>
+                  ${
+                    ev?.evidence
+                      ? `<p class="mt-1 break-words pl-6.5 text-[12px] text-[#75736d]">${escapeHtml(ev.evidence)}</p>`
+                      : ""
+                  }
+                </div>
+              `;
+            })
             .join("");
 
     const quickLinks: QuickLinkNode[] = Array.isArray(assignment.quickLinks)
@@ -1496,7 +1584,7 @@ export function initWorkspace(): void {
       : [];
     const quickLinksHtml =
       quickLinks.length === 0
-        ? `<p class="text-xs text-[#64748b]">Pin your GitHub repo, Google Doc, or Slides here.</p>`
+        ? `<p class="text-[13px] text-[#75736d]">Pin your GitHub repo, Google Doc, or Slides here.</p>`
         : quickLinks
             .map((lnk) => {
               let host = lnk.url;
@@ -1506,13 +1594,13 @@ export function initWorkspace(): void {
                 // keep raw url
               }
               return `
-                <div class="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-[#f7f8fa] px-2.5 py-2 text-xs">
-                  <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#111827] hover:text-[#3b49df]">
+                <div class="flex min-w-0 items-center justify-between gap-2 py-1.5 text-[13px]">
+                  <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate font-medium text-[#141413] hover:underline">
                     ${escapeHtml(lnk.label)}
                   </a>
-                  <div class="flex shrink-0 items-center gap-1.5">
-                    <span class="font-mono-code text-[10px] text-[#3b49df]">${escapeHtml(host)} ↗</span>
-                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="text-[#64748b] hover:text-[#be123c]" aria-label="Remove link">✕</button>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="font-mono-code text-[12px] text-[#75736d]">${escapeHtml(host)} ↗</span>
+                    <button type="button" data-action="delete-quick-link" data-link-id="${escapeHtml(lnk.id)}" class="text-[#75736d] hover:text-[#9e2a2b]" aria-label="Remove link">×</button>
                   </div>
                 </div>
               `;
@@ -1526,27 +1614,18 @@ export function initWorkspace(): void {
         : assignment.status === "IN_PROGRESS"
           ? "In Progress"
           : "To Do";
-    const statusChipClass =
-      assignment.status === "DONE"
-        ? "bg-[#ecfdf5] text-[#0f766e] border-[#a7f3d0]"
-        : assignment.status === "IN_PROGRESS"
-          ? "bg-[#eef0ff] text-[#3b49df] border-[#c7cefa]"
-          : "bg-[#f1f3f7] text-[#4b5563] border-[#e5e7eb]";
 
     const addAssigneeOptions = assigneeChoices
       .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
       .join("");
 
     const fairnessMetrics = computeFairnessMetrics(memberStats);
-    const linkedReportUrl = findLinkedReportUrl(assignment);
-    const reportAuditEntry = reportAuditByAssignment.get(assignment.id);
-    const isAutoSyncing = reportAutoSyncAssignmentId === assignment.id;
 
     let reportAuditResultHtml = "";
     if (reportAuditEntry) {
       if (reportAuditEntry.error && reportAuditEntry.audit.wordCount === 0) {
         reportAuditResultHtml = `
-          <div class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-2 text-xs text-[#be123c]">
+          <div class="rounded-md border border-[#f3d0d0] bg-[#fcecec] px-3 py-2 text-[13px] text-[#9e2a2b]">
             ${escapeHtml(reportAuditEntry.error)}
           </div>
         `;
@@ -1556,67 +1635,34 @@ export function initWorkspace(): void {
           prevWordCount !== null ? audit.wordCount - prevWordCount : null;
         const deltaStr =
           wordDelta !== null && wordDelta !== 0
-            ? ` (${wordDelta > 0 ? `+${wordDelta}` : wordDelta} since last scan)`
+            ? ` (${wordDelta > 0 ? `+${wordDelta}` : wordDelta})`
             : "";
         const checkedTime = new Date(audit.checkedAt).toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
-          second: "2-digit",
         });
 
-        const rubricEvidenceHtml = audit.rubricResults
-          .map((r) => {
-            const pill =
-              r.status === "DONE"
-                ? `<span class="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Met ✓</span>`
-                : r.status === "PARTIAL"
-                  ? `<span class="shrink-0 rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-semibold text-[#b45309]">Partial</span>`
-                  : `<span class="shrink-0 rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Missing</span>`;
-            return `
-              <div class="min-w-0 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa]/70 px-2.5 py-2 text-[11px]">
-                <div class="flex items-start justify-between gap-2">
-                  <span class="min-w-0 flex-1 break-words font-semibold text-[#111827]">${escapeHtml(r.text)}</span>
-                  ${pill}
-                </div>
-                ${
-                  r.evidence
-                    ? `<p class="mt-0.5 break-words text-[11px] text-[#4b5563]">${escapeHtml(r.evidence)}</p>`
-                    : ""
-                }
-              </div>
-            `;
-          })
-          .join("");
-
         reportAuditResultHtml = `
-          <div class="space-y-2.5 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] p-3">
+          <div class="space-y-2.5 pt-1">
             ${
               error
-                ? `<div class="rounded border border-[#fecdd3] bg-[#fff1f2] px-2.5 py-1.5 text-[11px] text-[#be123c]">${escapeHtml(error)}</div>`
+                ? `<div class="rounded-md border border-[#f3d0d0] bg-[#fcecec] px-3 py-1.5 text-[12px] text-[#9e2a2b]">${escapeHtml(error)}</div>`
                 : ""
             }
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="tabular-nums text-sm font-bold text-[#111827]">${audit.overallProgressPct}% Rubric Ready</span>
-                <span class="rounded-full bg-[#eef0ff] px-2 py-0.5 text-[10px] font-semibold text-[#3b49df]">${escapeHtml(formatReportSourceLabel(audit.sourceType))} · ${audit.mode === "ai" ? "AI" : "Heuristic"}</span>
-              </div>
-              <span class="font-mono-code text-[10px] text-[#64748b]">${audit.wordCount} words${escapeHtml(deltaStr)} · ${escapeHtml(checkedTime)}</span>
+              <span class="tabular-nums text-[14px] font-semibold text-[#141413]">${audit.overallProgressPct}% Rubric Ready</span>
+              <span class="font-mono-code text-[12px] text-[#245b35]">Synced ${escapeHtml(checkedTime)}${escapeHtml(deltaStr)} · Annotations applied to Rubric →</span>
             </div>
-            <div class="h-1.5 w-full overflow-hidden rounded-full bg-white">
-              <div class="h-full bg-[#0f766e] transition-all" style="width:${audit.overallProgressPct}%"></div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#e8e6e1]">
+              <div class="h-full rounded-full bg-[#245b35] transition-all" style="width:${audit.overallProgressPct}%"></div>
             </div>
-            <p class="break-words text-xs text-[#4b5563]">${escapeHtml(audit.summary)}</p>
-            ${
-              rubricEvidenceHtml
-                ? `<div class="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">${rubricEvidenceHtml}</div>`
-                : ""
-            }
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#4b5563]">
-                <input type="checkbox" data-action="toggle-report-autocheck" ${autoCheckOnReportScan ? "checked" : ""} class="h-3.5 w-3.5 rounded border-[#d1d5db] accent-[#3b49df]" />
+            <p class="break-words text-[13px] text-[#5c5b57]">${escapeHtml(audit.summary)}</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label class="flex cursor-pointer items-center gap-2 text-[12px] text-[#5c5b57]">
+                <input type="checkbox" data-action="toggle-report-autocheck" ${autoCheckOnReportScan ? "checked" : ""} class="h-3.5 w-3.5 rounded border-[#d6d3cb] accent-[#141413]" />
                 <span>Auto-check matching rubric &amp; tasks</span>
               </label>
-              <button type="button" data-action="apply-report-audit" class="rounded-lg border border-[#c7cefa] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
+              <button type="button" data-action="apply-report-audit" class="text-[12px] font-medium text-[#141413] underline underline-offset-2 hover:text-[#5c5b57]">
                 Apply Progress Now
               </button>
             </div>
@@ -1625,160 +1671,167 @@ export function initWorkspace(): void {
       }
     }
 
+    const reportSourceBadge =
+      reportAuditEntry && reportAuditEntry.audit.wordCount > 0
+        ? `<span class="font-mono-code rounded-full border border-[#d0e2f5] bg-[#edf4fc] px-2.5 py-0.5 text-[12px] font-medium text-[#1d5689]">${escapeHtml(formatReportSourceLabel(reportAuditEntry.audit.sourceType))} · ${reportAuditEntry.audit.wordCount.toLocaleString()} words</span>`
+        : `<span class="font-mono-code rounded-full border border-[#d0e2f5] bg-[#edf4fc] px-2.5 py-0.5 text-[12px] font-medium text-[#1d5689]">Google Docs · Word Online · GitHub</span>`;
+
     centerBodyEl!.innerHTML = `
-      <!-- Project Header + Always-On Team Fairness Bar -->
-      <section class="border-b border-[#e5e7eb] px-6 py-5">
-        <div class="mx-auto max-w-6xl space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h1 class="min-w-0 break-words text-xl font-bold text-[#111827] sm:text-2xl">${escapeHtml(assignment.title)}</h1>
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-full bg-[#fef3c7] px-2.5 py-1 text-[11px] font-semibold text-[#b45309] hover:opacity-90">
-                ${assignment.dueAt ? `Due ${escapeHtml(formatShortDue(assignment.dueAt))}${relDue ? ` (${escapeHtml(relDue)})` : ""}` : "Set due date"} ▾
+      <div class="mx-auto max-w-[1120px] space-y-6 px-6 py-7 sm:px-9">
+        <!-- Clean Document Header (No Nested Card Box) -->
+        <section class="flex flex-wrap items-end justify-between gap-4 border-b border-[#e8e6e1] pb-5">
+          <div class="min-w-0 space-y-2">
+            <h1 class="min-w-0 break-words text-[24px] font-semibold leading-tight tracking-tight text-[#141413]">${escapeHtml(assignment.title)}</h1>
+            <div class="font-mono-code flex flex-wrap items-center gap-2 text-[12px] text-[#5c5b57]">
+              <span>${escapeHtml(course.code)}</span>
+              <span class="text-[#d6d3cb]">·</span>
+              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="font-medium ${assignment.dueAt ? "text-[#8a5a00]" : "text-[#75736d]"} hover:underline">
+                ${assignment.dueAt ? `Due ${escapeHtml(formatShortDue(assignment.dueAt))}${relDue ? ` (${escapeHtml(relDue)})` : ""}` : "Set due date"}
               </button>
-              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="font-mono-code rounded-full bg-[#f1f3f7] px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:bg-[#e5e7eb]">
-                Weight: ${assignment.weightPct}% ▾
+              <span class="text-[#d6d3cb]">·</span>
+              <button type="button" data-action="edit-assignment" data-id="${escapeHtml(assignment.id)}" class="hover:text-[#141413] hover:underline">
+                Weight ${assignment.weightPct}%
               </button>
-              <button type="button" data-action="cycle-assignment-status" class="rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusChipClass}">
-                Status: ${statusLabel} ▾
+              <span class="text-[#d6d3cb]">·</span>
+              <button type="button" data-action="cycle-assignment-status" class="font-medium text-[#141413] hover:underline">
+                ${statusLabel} ▾
               </button>
             </div>
           </div>
 
-          <!-- Always-On Live Team Fairness Bar -->
-          <div class="flex flex-col gap-3 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-3.5 lg:flex-row lg:items-center">
-            <div class="shrink-0 lg:w-52">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[10px] font-bold tracking-wider text-[#64748b]">TEAM FAIRNESS</span>
-                ${
-                  fairnessMetrics
-                    ? `<span class="rounded-full border px-2 py-0.5 text-[10px] font-semibold ${fairnessMetrics.badgeClass}">${escapeHtml(fairnessMetrics.label)}</span>`
-                    : `<span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Live</span>`
-                }
-              </div>
-              <div class="tabular-nums mt-0.5 text-xs font-semibold text-[#111827]">
-                ${completedCount} / ${sprintTasks.length} tasks done · ${Math.round(totalHours * 10) / 10}h total
-              </div>
-            </div>
-            <div class="grid min-w-0 flex-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              ${fairnessCardsHtml}
-            </div>
+          <!-- Compact Live Fairness Strip -->
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="sr-only">TEAM FAIRNESS</span>
+            ${
+              fairnessMetrics
+                ? `<span class="font-mono-code rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${fairnessMetrics.badgeClass}">${escapeHtml(fairnessMetrics.label)}</span>`
+                : `<span class="font-mono-code rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]">Balanced</span>`
+            }
+            <span class="font-mono-code tabular-nums text-[12px] text-[#5c5b57]">${completedCount} / ${sprintTasks.length} tasks done · ${Math.round(totalHours * 10) / 10}h</span>
+            <button type="button" data-action="rebalance-workspace-tasks" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+              Re-balance
+            </button>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- 2-Column Project Execution Body -->
-      <section class="mx-auto grid max-w-6xl gap-5 p-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <!-- Left: Live Report Progress Auditor + Tasks Checklist -->
-        <div class="min-w-0 space-y-4">
-          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4 sm:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h2 class="text-sm font-semibold text-[#111827]">Live Report Progress</h2>
-                  <span class="rounded-full bg-[#eef0ff] px-2 py-0.5 text-[10px] font-semibold text-[#3b49df]">Google Docs · Word Online · GitHub</span>
+        <!-- Balanced 65/35 Execution Split -->
+        <section class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <!-- Left 65%: Hairline Sprint Tasks + Flat Live Report Surface -->
+          <div class="min-w-0 space-y-7">
+            <!-- Sprint Tasks (No Heavy Outer Box) -->
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8e6e1] pb-3">
+                <div class="flex flex-wrap items-center gap-5 text-[14px]">
+                  <button type="button" data-action="filter-tasks" data-filter="all" class="${activeTaskFilter === "all" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+                    All Tasks (${sprintTasks.length})
+                  </button>
+                  <button type="button" data-action="filter-tasks" data-filter="mine" class="${activeTaskFilter === "mine" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+                    My Tasks (${myTasks.length})
+                  </button>
+                  <button type="button" data-action="filter-tasks" data-filter="remaining" class="${activeTaskFilter === "remaining" ? "font-semibold text-[#141413]" : "font-medium text-[#75736d] hover:text-[#141413]"}">
+                    Remaining (${remainingTasks.length})
+                  </button>
                 </div>
-                <p class="mt-0.5 text-[11px] text-[#64748b]">Link a public report ("Anyone with the link can view") so AI can verify rubric progress in real time.</p>
+                <span class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">SPRINT CHECKLIST</span>
               </div>
-              <div class="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-action="toggle-report-autosync"
-                  class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${isAutoSyncing ? "border-[#a7f3d0] bg-[#ecfdf5] text-[#0f766e]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563] hover:bg-white"}"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full ${isAutoSyncing ? "animate-pulse bg-[#0f766e]" : "bg-[#94a3b8]"}"></span>
-                  <span>${isAutoSyncing ? "Auto-Sync ON (20s)" : "Auto-Sync (20s)"}</span>
+
+              <div>${tasksListHtml}</div>
+
+              <form id="inline-task-form" class="flex flex-wrap items-center gap-2 pt-3.5">
+                <input name="title" required maxlength="160" placeholder="+ Add a sprint task…" class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:bg-white focus:outline-none" />
+                <select name="assignee" class="rounded-md border border-[#e8e6e1] bg-white px-2.5 py-2 text-[13px] font-medium text-[#141413] focus:border-[#141413] focus:outline-none">
+                  ${addAssigneeOptions}
+                </select>
+                <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 rounded-md border border-[#e8e6e1] bg-white px-2 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+                <button type="submit" class="rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+                  Add
                 </button>
-                <label class="cursor-pointer rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]">
-                  <span>Upload .docx/.txt</span>
-                  <input id="report-audit-file" type="file" accept=".docx,.txt,.md" class="hidden" />
-                </label>
+              </form>
+            </div>
+
+            <!-- Live Report Progress (Distinct #F7F6F3 Flat Surface — No Duplicated Rubric List) -->
+            <section class="space-y-3.5 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <h2 class="text-[15px] font-semibold text-[#141413]">Live Report Progress</h2>
+                  ${reportSourceBadge}
+                </div>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-action="toggle-report-autosync"
+                    class="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium ${isAutoSyncing ? "border-[#d2e5d5] bg-[#edf5ee] text-[#245b35]" : "border-[#e8e6e1] bg-white text-[#141413] hover:border-[#d6d3cb]"}"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full ${isAutoSyncing ? "animate-pulse bg-[#245b35]" : "bg-[#a8a6a0]"}"></span>
+                    <span>${isAutoSyncing ? "Auto-Sync ON" : "Auto-Sync"}</span>
+                  </button>
+                  <label class="cursor-pointer rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb]">
+                    <span>Upload .docx</span>
+                    <input id="report-audit-file" type="file" accept=".docx,.txt,.md" class="hidden" />
+                  </label>
+                </div>
               </div>
-            </div>
 
-            <form id="report-audit-form" class="flex flex-wrap gap-2">
-              <input
-                name="reportUrl"
-                type="url"
-                value="${escapeHtml(linkedReportUrl)}"
-                placeholder="Paste public Google Docs, OneDrive/SharePoint Word, or GitHub URL…"
-                class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none"
-              />
-              <button
-                type="submit"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]"
-              >
-                ${ICON_SPARKLES}
-                <span>${linkedReportUrl ? "Scan Now" : "Link & Scan"}</span>
-              </button>
-            </form>
+              <form id="report-audit-form" class="flex flex-wrap gap-2">
+                <input
+                  name="reportUrl"
+                  type="url"
+                  value="${escapeHtml(linkedReportUrl)}"
+                  placeholder="Paste public Google Docs, Word Online / SharePoint, or GitHub URL…"
+                  class="font-mono-code min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[12px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-[#141413] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#2f2e2b]"
+                >
+                  <span>${linkedReportUrl ? "Scan Now" : "Link & Scan"}</span>
+                </button>
+              </form>
 
-            ${reportAuditResultHtml}
-          </section>
-
-          <div class="space-y-3.5 rounded-xl border border-[#e5e7eb] bg-white p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" data-action="filter-tasks" data-filter="all" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "all" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
-                All Tasks (${sprintTasks.length})
-              </button>
-              <button type="button" data-action="filter-tasks" data-filter="mine" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "mine" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
-                My Tasks (${myTasks.length})
-              </button>
-              <button type="button" data-action="filter-tasks" data-filter="remaining" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${activeTaskFilter === "remaining" ? "border-[#c7cefa] bg-[#eef0ff] text-[#3b49df]" : "border-[#e5e7eb] bg-[#f7f8fa] text-[#4b5563]"}">
-                Remaining (${remainingTasks.length})
-              </button>
-            </div>
-            <button type="button" data-action="rebalance-workspace-tasks" class="rounded-lg border border-[#c7cefa] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
-              ↻ Re-balance Workload
-            </button>
+              ${reportAuditResultHtml}
+            </section>
           </div>
 
-          <div class="space-y-2">${tasksListHtml}</div>
-
-          <form id="inline-task-form" class="flex flex-wrap gap-2 pt-2">
-            <input name="title" required maxlength="160" placeholder="Add a sprint task…" class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] placeholder-[#64748b] focus:border-[#3b49df] focus:outline-none" />
-            <select name="assignee" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-2.5 py-2 text-xs font-medium text-[#111827] focus:border-[#3b49df] focus:outline-none">
-              ${addAssigneeOptions}
-            </select>
-            <input name="estimatedHours" type="number" min="0.5" step="0.5" value="2" class="font-mono-code w-16 rounded-lg border border-[#e5e7eb] bg-white px-2 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            <button type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
-              + Add
-            </button>
-          </form>
-          </div>
-        </div>
-
-        <!-- Right: Persisted Rubric Deliverables + Team Quick Links -->
-        <div class="min-w-0 space-y-4">
-          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-sm font-semibold text-[#111827]">Rubric &amp; Deliverables</h2>
-              <span class="tabular-nums rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">${rubricCheckedCount} / ${rubricItems.length}</span>
-            </div>
-            <div class="space-y-1.5">${rubricHtml}</div>
-            <form id="inline-rubric-form" class="flex gap-1.5">
-              <input name="text" required maxlength="240" placeholder="Add deliverable criterion…" class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
-              <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">+ Add</button>
-            </form>
-            <label class="block cursor-pointer rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-center text-[11px] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]">
-              <span>Re-upload / Parse Brief PDF</span>
-              <input id="workspace-reparse-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="hidden" />
-            </label>
-          </section>
-
-          <section class="space-y-3 rounded-xl border border-[#e5e7eb] bg-white p-4">
-            <h2 class="text-sm font-semibold text-[#111827]">Team Quick Links</h2>
-            <div class="space-y-1.5">${quickLinksHtml}</div>
-            <form id="inline-link-form" class="space-y-1.5 pt-1">
-              <input name="label" required maxlength="80" placeholder="Label (e.g. GitHub Repo)" class="w-full rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
-              <div class="flex gap-1.5">
-                <input name="url" type="url" required placeholder="https://..." class="min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-xs focus:border-[#3b49df] focus:outline-none" />
-                <button type="submit" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">Pin</button>
+          <!-- Right 35% Inspector Rail: Unified Rubric + Team Workload + Quick Links -->
+          <aside class="min-w-0 space-y-6 xl:border-l xl:border-[#e8e6e1] xl:pl-7">
+            <!-- 1. Unified Rubric & Deliverables -->
+            <section class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-[15px] font-semibold text-[#141413]">Rubric &amp; Deliverables</h2>
+                <span class="font-mono-code tabular-nums text-[12px] font-medium text-[#245b35]">${rubricCheckedCount} / ${rubricItems.length} met</span>
               </div>
-            </form>
-          </section>
-        </div>
-      </section>
+              <div>${rubricHtml}</div>
+              <form id="inline-rubric-form" class="flex gap-2 pt-1">
+                <input name="text" required maxlength="240" placeholder="+ Add criterion…" class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                <button type="submit" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">Add</button>
+              </form>
+              <label class="inline-block cursor-pointer font-mono-code text-[12px] text-[#75736d] hover:text-[#141413] hover:underline">
+                <span>Re-parse brief PDF</span>
+                <input id="workspace-reparse-file" type="file" accept=".pdf,.docx,.txt,.md,image/*" class="hidden" />
+              </label>
+            </section>
+
+            <!-- 2. Team Workload Breakdown (Distinct Per-Member Colors) -->
+            <section class="space-y-3 border-t border-[#e8e6e1] pt-5">
+              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">TEAM WORKLOAD</h2>
+              <div class="space-y-3">${workloadBarsHtml}</div>
+            </section>
+
+            <!-- 3. Quick Links -->
+            <section class="space-y-2.5 border-t border-[#e8e6e1] pt-5">
+              <h2 class="font-mono-code text-[12px] font-semibold tracking-wider text-[#75736d]">QUICK LINKS</h2>
+              <div class="divide-y divide-[#e8e6e1]/70">${quickLinksHtml}</div>
+              <form id="inline-link-form" class="space-y-1.5 pt-2">
+                <input name="label" required maxlength="80" placeholder="Label (e.g. GitHub Repo)" class="w-full rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                <div class="flex gap-1.5">
+                  <input name="url" type="url" required placeholder="https://..." class="min-w-0 flex-1 rounded-md border border-[#e8e6e1] bg-white px-2.5 py-1.5 text-[13px] text-[#141413] placeholder-[#75736d] focus:border-[#141413] focus:outline-none" />
+                  <button type="submit" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[12px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">Pin</button>
+                </div>
+              </form>
+            </section>
+          </aside>
+        </section>
+      </div>
     `;
 
     // Wire task form
@@ -1941,11 +1994,11 @@ export function initWorkspace(): void {
     manageMembersBtn?.classList.remove("inline-flex");
 
     centerHeaderEl!.innerHTML = `
-      <span class="text-sm font-semibold text-[#111827]">Schedule &amp; Conflict Radar</span>
+      <span class="text-[15px] font-semibold text-[#141413]">Schedule &amp; Conflict Radar</span>
     `;
     if (centerHeaderExtraEl) {
       centerHeaderExtraEl.innerHTML = `
-        <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+        <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-lg border border-[#d6d3cb] bg-[#f1f0ec] px-3 py-1.5 text-[13px] font-semibold text-[#141413] hover:bg-white">
           Export Full Semester (.ics)
         </a>
       `;
@@ -1965,55 +2018,65 @@ export function initWorkspace(): void {
     const conflictBanner =
       conflictSummary.conflicts.length > 0
         ? `
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#be123c] bg-[#fff1f2] p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f3d0d0] bg-[#fcecec] px-5 py-4">
             <div>
-              <h2 class="text-sm font-semibold text-[#be123c]">${conflictSummary.conflicts.length} Deadline Collision${conflictSummary.conflicts.length === 1 ? "" : "s"} Detected</h2>
-              <p class="mt-0.5 text-xs text-[#4b5563]">Multiple assignments fall within 2 hours of each other. Consider shifting one due date.</p>
+              <h2 class="text-[14px] font-semibold text-[#9e2a2b]">${conflictSummary.conflicts.length} Deadline Collision${conflictSummary.conflicts.length === 1 ? "" : "s"} Detected</h2>
+              <p class="mt-0.5 text-[13px] text-[#5c5b57]">Multiple assignments fall within 2 hours of each other. Consider shifting one due date.</p>
             </div>
-            <span class="rounded-full border border-[#be123c] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#be123c]">Action Recommended</span>
+            <span class="font-mono-code rounded-full border border-[#f3d0d0] bg-white px-3 py-0.5 text-[12px] font-medium text-[#9e2a2b]">Action Recommended</span>
           </div>
         `
         : `
-          <div class="rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] p-4 text-xs font-semibold text-[#0f766e]">
+          <div class="rounded-lg border border-[#d2e5d5] bg-[#edf5ee] px-5 py-4 text-[13px] font-medium text-[#245b35]">
             All scheduled deadlines are conflict-free.
           </div>
         `;
 
     const cardsHtml =
       upcoming.length === 0
-        ? `<div class="rounded-xl border border-dashed border-[#e5e7eb] bg-[#f7f8fa] p-8 text-center text-xs text-[#64748b]">No scheduled deadlines yet. Add a due date to any project to track collisions here.</div>`
+        ? `<div class="rounded-lg border border-dashed border-[#e8e6e1] bg-[#f7f6f3] p-8 text-center text-[13px] text-[#75736d]">No scheduled deadlines yet. Add a due date to any project to track collisions here.</div>`
         : upcoming
             .map(({ course, assignment }) => {
               const hasConflict = conflictSummary.conflictingIds.has(assignment.id);
               const gcalUrl = buildGoogleCalendarUrl(assignment, course.code);
               const tasks = assignment.sprintTasks ?? [];
               const done = tasks.filter((t) => t.completed).length;
-              const rel = formatRelativeDue(assignment.dueAt);
+              const dObj = new Date(assignment.dueAt!);
+              const dateLabel = dObj
+                .toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                .toUpperCase();
+              const timeLabel = dObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
               return `
-                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border ${hasConflict ? "border-[#be123c]" : "border-[#e5e7eb]"} bg-white p-4">
-                  <div class="space-y-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="font-mono-code rounded bg-[#f1f3f7] px-2 py-0.5 text-[10px] font-semibold text-[#4b5563]">${escapeHtml(course.code)}</span>
-                      <span class="text-sm font-semibold text-[#111827]">${escapeHtml(assignment.title)}</span>
-                      ${hasConflict ? `<span class="rounded-full bg-[#fff1f2] px-2 py-0.5 text-[10px] font-semibold text-[#be123c]">Overlap Conflict</span>` : ""}
+                <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[#e8e6e1] py-5">
+                  <div class="flex min-w-0 items-center gap-5">
+                    <div class="font-mono-code w-18 shrink-0">
+                      <div class="text-[13px] font-semibold ${hasConflict ? "text-[#9e2a2b]" : "text-[#141413]"}">${escapeHtml(dateLabel)}</div>
+                      <div class="text-[12px] text-[#75736d]">${escapeHtml(timeLabel)}</div>
                     </div>
-                    <p class="text-xs text-[#4b5563]">
-                      ${escapeHtml(formatFullDue(assignment.dueAt))}${rel ? ` (${escapeHtml(rel)})` : ""} · ${done} / ${tasks.length} tasks · Weight ${assignment.weightPct}%
-                    </p>
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-mono-code text-[12px] font-medium text-[#5c5b57]">${escapeHtml(course.code)}</span>
+                        <span class="text-[15px] font-semibold text-[#141413]">${escapeHtml(assignment.title)}</span>
+                        ${hasConflict ? `<span class="font-mono-code rounded-full border border-[#f3d0d0] bg-[#fcecec] px-2.5 py-0.5 text-[12px] font-medium text-[#9e2a2b]">Overlap</span>` : ""}
+                      </div>
+                      <p class="font-mono-code text-[12px] text-[#75736d]">
+                        ${done} / ${tasks.length} tasks · Weight ${assignment.weightPct}%
+                      </p>
+                    </div>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex shrink-0 items-center gap-2">
                     ${
                       hasConflict
-                        ? `<button type="button" data-action="resolve-conflict" data-id="${escapeHtml(assignment.id)}" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-1.5 text-[11px] font-semibold text-[#be123c] hover:bg-white">Shift Target -24h</button>`
+                        ? `<button type="button" data-action="resolve-conflict" data-id="${escapeHtml(assignment.id)}" class="rounded-md border border-[#f3d0d0] bg-[#fcecec] px-3 py-1.5 text-[13px] font-medium text-[#9e2a2b] hover:bg-white">Shift -24h</button>`
                         : ""
                     }
-                    <button type="button" data-action="select-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-1.5 text-[11px] font-semibold text-[#111827] hover:bg-white">
-                      Open Project
+                    <button type="button" data-action="select-assignment" data-id="${escapeHtml(assignment.id)}" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+                      Open
                     </button>
                     ${
                       gcalUrl
-                        ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-[11px] font-semibold text-[#3b49df] hover:bg-white">GCal ↗</a>`
+                        ? `<a href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">GCal ↗</a>`
                         : ""
                     }
                   </div>
@@ -2023,10 +2086,14 @@ export function initWorkspace(): void {
             .join("");
 
     centerBodyEl!.innerHTML = `
-      <div class="mx-auto max-w-4xl space-y-5 p-6 sm:p-8">
+      <div class="mx-auto max-w-[860px] space-y-7 px-6 py-9 sm:px-10">
+        <div class="space-y-1.5">
+          <h1 class="font-display text-[32px] leading-tight text-[#141413]">Upcoming Deadlines</h1>
+          <p class="text-[14px] text-[#5c5b57]">Automatic collision detection across all your group projects.</p>
+        </div>
         ${conflictBanner}
-        <div class="space-y-2.5">
-          <div class="text-[11px] font-bold tracking-wider text-[#64748b]">UPCOMING DEADLINES (${upcoming.length})</div>
+        <div>
+          <div class="font-mono-code border-b border-[#e8e6e1] pb-3 text-[12px] font-semibold tracking-wider text-[#75736d]">CHRONOLOGICAL SCHEDULE · ${upcoming.length} PROJECTS</div>
           ${cardsHtml}
         </div>
       </div>
@@ -2040,9 +2107,9 @@ export function initWorkspace(): void {
     if (centerHeaderExtraEl) centerHeaderExtraEl.innerHTML = "";
 
     centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code font-medium text-[#64748b]">SYNQRONIZE</span>
-      <span class="text-[#cbd5e1]">/</span>
-      <span class="font-semibold text-[#111827]">Settings</span>
+      <span class="font-mono-code font-medium text-[#75736d]">SYNQRONIZE</span>
+      <span class="text-[#d6d3cb]">/</span>
+      <span class="font-semibold text-[#141413]">Settings</span>
     `;
 
     const selectedOpt =
@@ -2061,14 +2128,14 @@ export function initWorkspace(): void {
           type="button"
           data-action="select-byok-provider"
           data-provider="${p.id}"
-          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[13px] transition-colors ${
             active
-              ? "border-[#c7cefa] bg-[#eef0ff] font-semibold text-[#3b49df]"
-              : "border-[#e5e7eb] bg-[#f7f8fa] font-medium text-[#4b5563] hover:border-[#d1d5db] hover:text-[#111827]"
+              ? "border border-[#e8e6e1] bg-white font-semibold text-[#141413]"
+              : "font-medium text-[#5c5b57] hover:text-[#141413]"
           }"
         >
-          ${hasSaved ? `<span class="h-1.5 w-1.5 rounded-full bg-[#0f766e]" title="Encrypted key saved"></span>` : ""}
-          <span>${escapeHtml(p.label)}</span>
+          ${hasSaved ? `<span class="h-2 w-2 rounded-full bg-[#245b35]" title="Encrypted key saved"></span>` : ""}
+          <span>${escapeHtml(p.shortLabel)}</span>
         </button>
       `;
     }).join("");
@@ -2087,122 +2154,118 @@ export function initWorkspace(): void {
     ].join("");
 
     centerBodyEl!.innerHTML = `
-      <div class="mx-auto max-w-3xl space-y-5 p-6 sm:p-8">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 class="text-xl font-bold text-[#111827]">Settings</h1>
-            <p class="mt-0.5 text-xs text-[#4b5563]">Manage your profile, AI provider keys, and workspace preferences.</p>
+      <div class="mx-auto max-w-[760px] space-y-7 px-6 py-9 sm:px-10">
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#e8e6e1] pb-5">
+          <div class="space-y-1">
+            <h1 class="font-display text-[32px] leading-tight text-[#141413]">Settings</h1>
+            <p class="text-[14px] text-[#5c5b57]">Manage your account, encrypted BYOK AI provider keys, and offline cache.</p>
           </div>
           <button
             type="button"
             data-action="nav-home"
-            class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa] hover:text-[#111827]"
+            class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#5c5b57] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] hover:text-[#141413]"
           >
             ← Back to Home
           </button>
         </div>
 
-        <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <section class="flex flex-wrap items-center justify-between gap-4 border-b border-[#e8e6e1] pb-6">
           <div class="flex min-w-0 items-center gap-3.5">
-            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#c7cefa] bg-[#eef0ff] text-sm font-bold text-[#3b49df]">
+            <div class="font-mono-code flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-[15px] font-semibold text-white">
               ${escapeHtml(currentUser?.avatarInitials ?? "SY")}
             </div>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="truncate text-sm font-semibold text-[#111827]">${escapeHtml(currentUser?.name ?? "Signed In")}</h2>
-                <span class="rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Neon Auth</span>
+                <h2 class="truncate text-[15px] font-semibold text-[#141413]">${escapeHtml(currentUser?.name ?? "Signed In")}</h2>
+                <span class="font-mono-code rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]">Neon Auth</span>
               </div>
-              <p class="mt-0.5 truncate text-xs text-[#4b5563]">${escapeHtml(currentUser?.email ?? "")}</p>
+              <p class="font-mono-code mt-0.5 truncate text-[12px] text-[#75736d]">${escapeHtml(currentUser?.email ?? "")}</p>
             </div>
           </div>
           <button
             type="button"
             data-action="sign-out"
-            class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2 text-xs font-semibold text-[#be123c] hover:bg-white"
+            class="rounded-md border border-[#f3d0d0] bg-[#fcecec] px-3.5 py-2 text-[13px] font-medium text-[#9e2a2b] hover:bg-white"
           >
             Sign Out
           </button>
         </section>
 
-        <form id="settings-byok-form" class="space-y-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <form id="settings-byok-form" class="space-y-4 border-b border-[#e8e6e1] pb-6">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-[#111827]">Bring Your Own Key (BYOK) AI</h2>
-            <span id="byok-status-badge" class="rounded-full bg-[#eef0ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#3b49df]">${escapeHtml(formatByokBadge(byokConfig))}</span>
+            <h2 class="text-[16px] font-semibold text-[#141413]">Bring Your Own Key (BYOK) AI</h2>
+            <span id="byok-status-badge" class="font-mono-code rounded-full border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-0.5 text-[12px] font-medium text-[#5c5b57]">${escapeHtml(formatByokBadge(byokConfig))}</span>
           </div>
 
-          <div class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] p-3 text-xs text-[#4b5563]">
-            Encrypted at rest with <strong>AES-256-GCM</strong>. Keys are never stored in your browser or returned in plaintext.
-          </div>
+          <div class="flex flex-wrap gap-1 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-1">${providerPillsHtml}</div>
 
-          <div class="flex flex-wrap gap-2">${providerPillsHtml}</div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Provider</span>
-              <select id="settings-byok-provider" name="provider" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block text-[13px]">
+              <span class="font-medium text-[#5c5b57]">Provider</span>
+              <select id="settings-byok-provider" name="provider" class="mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none">
                 ${providerOptionsHtml}
               </select>
             </label>
-            <label class="block text-xs">
-              <span class="font-medium text-[#4b5563]">Model</span>
-              <select id="settings-byok-model" name="model" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+            <label class="block text-[13px]">
+              <span class="font-medium text-[#5c5b57]">Model</span>
+              <select id="settings-byok-model" name="model" class="mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none">
                 ${modelOptionsHtml}
               </select>
             </label>
           </div>
 
-          <label id="settings-byok-custom-model-wrap" class="${isPresetModel ? "hidden " : ""}block text-xs">
-            <span class="font-medium text-[#4b5563]">Custom Model ID</span>
-            <input id="settings-byok-custom-model" name="customModel" type="text" value="${escapeHtml(isPresetModel ? "" : activeModel)}" placeholder="e.g. ${escapeHtml(selectedOpt.defaultModel)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          <label id="settings-byok-custom-model-wrap" class="${isPresetModel ? "hidden " : ""}block text-[13px]">
+            <span class="font-medium text-[#5c5b57]">Custom Model ID</span>
+            <input id="settings-byok-custom-model" name="customModel" type="text" value="${escapeHtml(isPresetModel ? "" : activeModel)}" placeholder="e.g. ${escapeHtml(selectedOpt.defaultModel)}" class="font-mono-code mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
           </label>
 
-          <label class="block text-xs">
+          <label class="block text-[13px]">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-medium text-[#4b5563]">API Key (${escapeHtml(selectedOpt.label)})</span>
+              <span class="font-medium text-[#5c5b57]">API Key (${escapeHtml(selectedOpt.label)})</span>
               ${
                 savedKeyMeta
-                  ? `<span class="font-mono-code rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10px] font-semibold text-[#0f766e]">Saved · ${escapeHtml(savedKeyMeta.maskedKey)}</span>`
-                  : `<span class="text-[11px] text-[#64748b]">No key saved yet</span>`
+                  ? `<span class="font-mono-code rounded-full border border-[#d2e5d5] bg-[#edf5ee] px-2.5 py-0.5 text-[12px] font-medium text-[#245b35]">Saved · ${escapeHtml(savedKeyMeta.maskedKey)}</span>`
+                  : `<span class="font-mono-code text-[12px] text-[#75736d]">AES-256-GCM encrypted at rest</span>`
               }
             </div>
-            <input id="byok-key-input" name="apiKey" type="password" value="" placeholder="${savedKeyMeta ? `Leave blank to keep ${savedKeyMeta.maskedKey}, or paste new key…` : escapeHtml(selectedOpt.placeholder)}" class="font-mono-code mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+            <input id="byok-key-input" name="apiKey" type="password" value="" placeholder="${savedKeyMeta ? `Leave blank to keep ${savedKeyMeta.maskedKey}, or paste new key…` : escapeHtml(selectedOpt.placeholder)}" class="font-mono-code mt-1.5 w-full rounded-md border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
           </label>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div class="flex items-center gap-2.5">
-              <button type="button" data-action="settings-byok-ping" class="rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white">
+            <div class="flex items-center gap-3">
+              <button type="button" data-action="settings-byok-ping" class="rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
                 Test Connection
               </button>
-              <span id="byok-ping-status" class="hidden text-xs"></span>
+              <span id="byok-ping-status" class="hidden font-mono-code text-[12px]"></span>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" data-action="settings-byok-revoke" class="rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-3 py-1.5 text-xs font-medium text-[#be123c] hover:bg-white">
+              <button type="button" data-action="settings-byok-revoke" class="rounded-md border border-[#f3d0d0] bg-[#fcecec] px-3.5 py-2 text-[13px] font-medium text-[#9e2a2b] hover:bg-white">
                 Revoke Key
               </button>
-              <button type="submit" class="rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
-                Save Key Config
+              <button type="submit" class="rounded-md bg-[#141413] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#2f2e2b]">
+                Save Config
               </button>
             </div>
           </div>
         </form>
 
-        <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e5e7eb] bg-white p-5">
+        <section class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 class="text-sm font-semibold text-[#111827]">Installable Desktop App &amp; Offline Cache</h2>
-            <p class="mt-0.5 text-xs text-[#4b5563]">Access cached courses and deadlines even without an internet connection.</p>
+            <h2 class="text-[15px] font-semibold text-[#141413]">Offline Workspace Cache</h2>
+            <p class="mt-0.5 text-[13px] text-[#5c5b57]">Keep courses and deadlines accessible when campus Wi-Fi drops.</p>
           </div>
           <div class="flex items-center gap-2">
             <button
               id="settings-pwa-install-btn"
               type="button"
-              class="${deferredInstallPrompt ? "" : "hidden "}rounded-lg border border-[#c7cefa] bg-[#eef0ff] px-3 py-1.5 text-xs font-semibold text-[#3b49df] hover:bg-white"
+              class="${deferredInstallPrompt ? "" : "hidden "}rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]"
             >
               Install App
             </button>
             <button
               type="button"
               data-action="clear-local-cache"
-              class="rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs font-medium text-[#4b5563] hover:border-[#d1d5db] hover:bg-[#f7f8fa]"
+              class="rounded-md border border-[#e8e6e1] bg-white px-3.5 py-2 text-[13px] font-medium text-[#5c5b57] hover:border-[#d6d3cb] hover:bg-[#f7f6f3] hover:text-[#141413]"
             >
               Clear Cache
             </button>
@@ -2351,50 +2414,50 @@ export function initWorkspace(): void {
     activeModal = mode;
     modalErrorEl?.classList.add("hidden");
     modalSubmitEl.className =
-      "rounded-lg bg-[#3b49df] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]";
+      "rounded-lg bg-[#141413] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]";
 
     if (mode.kind === "create-course") {
       modalTitleEl.textContent = "New Course";
       modalSubmitEl.textContent = "Create Course";
       modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Course Code</span>
-          <input name="code" required maxlength="32" placeholder="CSCI 3302" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Course Code</span>
+          <input name="code" required maxlength="32" placeholder="CSCI 3302" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Course Title</span>
-          <input name="title" required maxlength="120" placeholder="Distributed Systems" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Course Title</span>
+          <input name="title" required maxlength="120" placeholder="Distributed Systems" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
       `;
     } else if (mode.kind === "edit-course") {
       modalTitleEl.textContent = "Edit Course";
       modalSubmitEl.textContent = "Save Course";
       modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Course Code</span>
-          <input name="code" required maxlength="32" value="${escapeHtml(mode.course.code)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Course Code</span>
+          <input name="code" required maxlength="32" value="${escapeHtml(mode.course.code)}" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Course Title</span>
-          <input name="title" required maxlength="120" value="${escapeHtml(mode.course.title)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Course Title</span>
+          <input name="title" required maxlength="120" value="${escapeHtml(mode.course.title)}" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
       `;
     } else if (mode.kind === "create-assignment") {
       modalTitleEl.textContent = "New Blank Project";
       modalSubmitEl.textContent = "Create Project";
       modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Project / Assignment Title</span>
-          <input name="title" required autofocus maxlength="160" placeholder="Raft Consensus Lab" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Project / Assignment Title</span>
+          <input name="title" required autofocus maxlength="160" placeholder="Raft Consensus Lab" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
         <div class="grid grid-cols-2 gap-2.5">
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Weight (%)</span>
-            <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          <label class="block text-[13px]">
+            <span class="font-medium text-[#5c5b57]">Weight (%)</span>
+            <input name="weightPct" type="number" min="0" max="100" value="20" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
           </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Due Date</span>
-            <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          <label class="block text-[13px]">
+            <span class="font-medium text-[#5c5b57]">Due Date</span>
+            <input name="dueAt" type="datetime-local" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
           </label>
         </div>
       `;
@@ -2402,27 +2465,27 @@ export function initWorkspace(): void {
       modalTitleEl.textContent = "Edit Project Details";
       modalSubmitEl.textContent = "Save Changes";
       modalFieldsEl.innerHTML = `
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Title</span>
-          <input name="title" required maxlength="160" value="${escapeHtml(mode.assignment.title)}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Title</span>
+          <input name="title" required maxlength="160" value="${escapeHtml(mode.assignment.title)}" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
         <div class="grid grid-cols-2 gap-2.5">
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Weight (%)</span>
-            <input name="weightPct" type="number" min="0" max="100" value="${mode.assignment.weightPct}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+          <label class="block text-[13px]">
+            <span class="font-medium text-[#5c5b57]">Weight (%)</span>
+            <input name="weightPct" type="number" min="0" max="100" value="${mode.assignment.weightPct}" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
           </label>
-          <label class="block text-xs">
-            <span class="font-medium text-[#4b5563]">Status</span>
-            <select name="status" class="mt-1 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none">
+          <label class="block text-[13px]">
+            <span class="font-medium text-[#5c5b57]">Status</span>
+            <select name="status" class="mt-1 w-full rounded-lg border border-[#e8e6e1] bg-white px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none">
               <option value="TODO" ${mode.assignment.status === "TODO" ? "selected" : ""}>TODO</option>
               <option value="IN_PROGRESS" ${mode.assignment.status === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
               <option value="DONE" ${mode.assignment.status === "DONE" ? "selected" : ""}>DONE</option>
             </select>
           </label>
         </div>
-        <label class="block text-xs">
-          <span class="font-medium text-[#4b5563]">Due Date</span>
-          <input name="dueAt" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(mode.assignment.dueAt))}" class="mt-1 w-full rounded-lg border border-[#e5e7eb] px-3 py-2 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
+        <label class="block text-[13px]">
+          <span class="font-medium text-[#5c5b57]">Due Date</span>
+          <input name="dueAt" type="datetime-local" value="${escapeHtml(toDatetimeLocalValue(mode.assignment.dueAt))}" class="mt-1 w-full rounded-lg border border-[#e8e6e1] px-3 py-2 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
         </label>
       `;
     } else if (mode.kind === "manage-members") {
@@ -2433,10 +2496,10 @@ export function initWorkspace(): void {
       modalTitleEl.textContent = `Delete ${mode.entityType === "course" ? "Course" : "Project"}`;
       modalSubmitEl.textContent = "Delete";
       modalSubmitEl.className =
-        "rounded-lg bg-[#be123c] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9f1239]";
+        "rounded-lg bg-[#9e2a2b] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-[#9f1239]";
       modalFieldsEl.innerHTML = `
-        <p class="text-xs text-[#4b5563]">
-          Are you sure you want to delete <strong class="text-[#111827]">${escapeHtml(mode.label)}</strong>?
+        <p class="text-[13px] text-[#5c5b57]">
+          Are you sure you want to delete <strong class="text-[#141413]">${escapeHtml(mode.label)}</strong>?
           ${mode.entityType === "course" ? "This will also remove all projects inside it." : ""}
         </p>
       `;
@@ -2451,27 +2514,27 @@ export function initWorkspace(): void {
     const isOwner = course.role !== "MEMBER";
     const membersHtml =
       currentMembers.length === 0
-        ? `<p class="text-xs text-[#64748b]">Loading members…</p>`
+        ? `<p class="text-[13px] text-[#75736d]">Loading members…</p>`
         : currentMembers
             .map((m) => {
               const isSelf = currentUser?.id === m.userId;
               const canRemove = (isOwner && m.role !== "OWNER") || (isSelf && m.role !== "OWNER");
               return `
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e5e7eb] bg-[#f7f8fa] px-3 py-2 text-xs">
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] px-3 py-2 text-[13px]">
                   <div class="flex min-w-0 items-center gap-2.5">
-                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#eef0ff] text-[10px] font-bold text-[#3b49df]">${escapeHtml(m.avatarInitials)}</span>
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f1f0ec] text-[12px] font-bold text-[#141413]">${escapeHtml(m.avatarInitials)}</span>
                     <div class="min-w-0">
-                      <div class="truncate font-semibold text-[#111827]">${escapeHtml(m.name)}${isSelf ? " (You)" : ""}</div>
-                      <div class="truncate text-[11px] text-[#64748b]">${escapeHtml(m.email)}</div>
+                      <div class="truncate font-semibold text-[#141413]">${escapeHtml(m.name)}${isSelf ? " (You)" : ""}</div>
+                      <div class="truncate text-[12px] text-[#75736d]">${escapeHtml(m.email)}</div>
                     </div>
                   </div>
                   <div class="flex shrink-0 items-center gap-1.5">
-                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      m.role === "OWNER" ? "bg-[#eef0ff] text-[#3b49df]" : "border border-[#e5e7eb] bg-white text-[#4b5563]"
+                    <span class="rounded-full px-2 py-0.5 text-[12px] font-semibold ${
+                      m.role === "OWNER" ? "bg-[#f1f0ec] text-[#141413]" : "border border-[#e8e6e1] bg-white text-[#5c5b57]"
                     }">${m.role}</span>
                     ${
                       canRemove
-                        ? `<button type="button" data-action="remove-course-member" data-course-id="${escapeHtml(course.id)}" data-user-id="${escapeHtml(m.userId)}" class="rounded px-1.5 py-0.5 text-[11px] font-medium text-[#be123c] hover:bg-[#fff1f2]">${isSelf ? "Leave" : "Remove"}</button>`
+                        ? `<button type="button" data-action="remove-course-member" data-course-id="${escapeHtml(course.id)}" data-user-id="${escapeHtml(m.userId)}" class="rounded px-1.5 py-0.5 text-[12px] font-medium text-[#9e2a2b] hover:bg-[#fcecec]">${isSelf ? "Leave" : "Remove"}</button>`
                         : ""
                     }
                   </div>
@@ -2485,17 +2548,17 @@ export function initWorkspace(): void {
       emailInvites.length > 0
         ? `
           <div class="space-y-1.5 pt-2">
-            <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">PENDING EMAIL INVITES</div>
+            <div class="text-[12px] font-semibold tracking-wider text-[#75736d]">PENDING EMAIL INVITES</div>
             ${emailInvites
               .map(
                 (inv) => `
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#d1d5db] px-3 py-1.5 text-xs">
-                  <span class="truncate text-[#4b5563]">${escapeHtml(inv.email ?? "")}</span>
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#d6d3cb] px-3 py-1.5 text-[13px]">
+                  <span class="truncate text-[#5c5b57]">${escapeHtml(inv.email ?? "")}</span>
                   <div class="flex items-center gap-2">
-                    <span class="rounded bg-[#fef3c7] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">Pending</span>
+                    <span class="rounded bg-[#fbf4e2] px-1.5 py-0.5 text-[12px] font-medium text-[#8a5a00]">Pending</span>
                     ${
                       isOwner
-                        ? `<button type="button" data-action="revoke-course-invite" data-course-id="${escapeHtml(course.id)}" data-invite-id="${escapeHtml(inv.id)}" class="text-[11px] text-[#64748b] hover:text-[#be123c]">Revoke</button>`
+                        ? `<button type="button" data-action="revoke-course-invite" data-course-id="${escapeHtml(course.id)}" data-invite-id="${escapeHtml(inv.id)}" class="text-[12px] text-[#75736d] hover:text-[#9e2a2b]">Revoke</button>`
                         : ""
                     }
                   </div>
@@ -2511,25 +2574,25 @@ export function initWorkspace(): void {
       ${
         isOwner
           ? `
-        <div class="space-y-2 rounded-xl border border-[#e5e7eb] bg-[#f7f8fa] p-3">
+        <div class="space-y-2 rounded-lg border border-[#e8e6e1] bg-[#f7f6f3] p-3">
           <div class="flex items-center gap-2">
-            <input id="invite-email-input" type="email" placeholder="teammate@university.edu" class="flex-1 rounded-lg border border-[#e5e7eb] bg-white px-3 py-1.5 text-xs text-[#111827] focus:border-[#3b49df] focus:outline-none" />
-            <button type="button" data-action="add-member-email" data-course-id="${escapeHtml(course.id)}" class="rounded-lg bg-[#3b49df] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2e3bc4]">
+            <input id="invite-email-input" type="email" placeholder="teammate@university.edu" class="flex-1 rounded-lg border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] text-[#141413] focus:border-[#141413] focus:outline-none" />
+            <button type="button" data-action="add-member-email" data-course-id="${escapeHtml(course.id)}" class="rounded-lg bg-[#141413] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#2f2e2b]">
               Add
             </button>
           </div>
           <div class="flex items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] text-[#64748b]">Or share an invite link with teammates:</span>
-            <button type="button" id="copy-invite-link-btn" data-action="copy-invite-link" data-course-id="${escapeHtml(course.id)}" class="rounded-lg border border-[#c7cefa] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3b49df] hover:bg-[#eef0ff]">
+            <span class="text-[12px] text-[#75736d]">Or share an invite link with teammates:</span>
+            <button type="button" id="copy-invite-link-btn" data-action="copy-invite-link" data-course-id="${escapeHtml(course.id)}" class="rounded-lg border border-[#d6d3cb] bg-white px-2.5 py-1 text-[12px] font-semibold text-[#141413] hover:bg-[#f1f0ec]">
               Copy Invite Link
             </button>
           </div>
         </div>
       `
-          : `<p class="text-[11px] text-[#64748b]">Only the course owner can invite or remove other teammates.</p>`
+          : `<p class="text-[12px] text-[#75736d]">Only the course owner can invite or remove other teammates.</p>`
       }
       <div class="space-y-1.5">
-        <div class="text-[10px] font-semibold tracking-wider text-[#64748b]">MEMBERS (${currentMembers.length})</div>
+        <div class="text-[12px] font-semibold tracking-wider text-[#75736d]">MEMBERS (${currentMembers.length})</div>
         <div class="max-h-56 space-y-1.5 overflow-y-auto">${membersHtml}</div>
       </div>
       ${invitesHtml}
@@ -3121,19 +3184,19 @@ export function initWorkspace(): void {
         const statusEl = document.getElementById("byok-ping-status");
         if (statusEl) {
           statusEl.textContent = "Testing provider connection…";
-          statusEl.className = "text-xs text-[#4b5563]";
+          statusEl.className = "text-[13px] text-[#5c5b57]";
         }
         void testByokKey(byokConfig.userId, { provider, apiKey, model })
           .then((res) => {
             if (statusEl) {
               statusEl.textContent = `✓ Connected to ${res.provider} (${res.latencyMs ?? 0}ms)`;
-              statusEl.className = "text-xs font-medium text-[#0f766e]";
+              statusEl.className = "text-[13px] font-medium text-[#245b35]";
             }
           })
           .catch((err) => {
             if (statusEl) {
               statusEl.textContent = `✕ ${err instanceof Error ? err.message : "Ping failed"}`;
-              statusEl.className = "text-xs font-medium text-[#be123c]";
+              statusEl.className = "text-[13px] font-medium text-[#9e2a2b]";
             }
           });
       }
@@ -3428,8 +3491,8 @@ export function initWorkspace(): void {
     document.querySelectorAll<HTMLButtonElement>("[data-auth-mode]").forEach((btn) => {
       const active = btn.dataset.authMode === nextMode;
       btn.className = active
-        ? "rounded-md bg-white py-1.5 font-semibold text-[#111827] shadow-2xs"
-        : "rounded-md py-1.5 font-medium text-[#4b5563] hover:text-[#111827]";
+        ? "rounded-md bg-white py-1.5 font-semibold text-[#141413] shadow-2xs"
+        : "rounded-md py-1.5 font-medium text-[#5c5b57] hover:text-[#141413]";
     });
   }
 
