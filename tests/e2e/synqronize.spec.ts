@@ -136,7 +136,7 @@ test.describe("Synqronize v3 Live E2E & Alignment Suite", () => {
     const manifestRes = await request.get("/manifest.webmanifest");
     expect(manifestRes.status()).toBe(200);
     const manifest = (await manifestRes.json()) as { short_name: string };
-    expect(manifest.short_name).toBe("Synqronize");
+    expect(manifest.short_name).toBe("InSync");
 
     const swRes = await request.get("/sw.js");
     expect(swRes.status()).toBe(200);

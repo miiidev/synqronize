@@ -1,4 +1,4 @@
-export const STATIC_CACHE_NAME = "synqronize-static-v2";
+export const STATIC_CACHE_NAME = "synqronize-static-v3";
 export const API_CACHE_NAME = "synqronize-api-v1";
 export const APP_SHELL_URLS = ["/", "/manifest.webmanifest"] as const;
 

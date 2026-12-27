@@ -671,7 +671,7 @@ export function buildScheduledPlanIcs(sessions: ScheduledSession[]): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Synqronize//Weekly Study Plan//EN",
+    "PRODID:-//InSync//Weekly Study Plan//EN",
     "CALSCALE:GREGORIAN",
   ];
   for (const s of sessions) {
@@ -681,7 +681,7 @@ export function buildScheduledPlanIcs(sessions: ScheduledSession[]): string {
       `DTSTART:${fmtDt(s.date, s.start)}`,
       `DTEND:${fmtDt(s.date, s.end)}`,
       `SUMMARY:${esc(`[${s.courseCode}] ${s.taskTitle}`)}`,
-      `DESCRIPTION:${esc(`Auto-scheduled for ${s.assignmentTitle} via Synqronize`)}`,
+      `DESCRIPTION:${esc(`Auto-scheduled for ${s.assignmentTitle} via InSync`)}`,
       "END:VEVENT"
     );
   }

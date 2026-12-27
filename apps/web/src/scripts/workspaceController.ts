@@ -1041,9 +1041,9 @@ function startProgressiveLoader(
 
     centerHeaderEl!.innerHTML = `
       <div class="flex min-w-0 items-center gap-2.5">
-        <img src="/icons/icon-192.svg?v=3" alt="Synqronize" class="h-7 w-7 rounded-lg lg:hidden" />
+        <img src="/icons/icon-192.svg?v=3" alt="InSync" class="h-7 w-7 rounded-lg lg:hidden" />
         <span class="truncate text-[15px] font-semibold text-[#141413] lg:text-[14px] lg:font-medium lg:text-[#52514d]">
-          <span class="lg:hidden">Synqronize</span>
+          <span class="lg:hidden">InSync</span>
           <span class="hidden lg:inline">${getGreeting()}${currentUser ? `, ${escapeHtml(currentUser.name.split(" ")[0])}` : ""}</span>
         </span>
       </div>
@@ -1157,7 +1157,7 @@ function startProgressiveLoader(
         <!-- Editorial Hero Heading -->
         <div class="space-y-2">
           <h1 class="font-display text-[30px] leading-tight text-[#141413] sm:text-[32px]">Drop a brief. Leave with a fair team plan.</h1>
-          <p class="text-[14px] text-[#5c5b57]">Upload any assignment PDF, Word brief, or rubric. Synqronize extracts deliverables, deadlines, and balances workload fairly.</p>
+          <p class="text-[14px] text-[#5c5b57]">Upload any assignment PDF, Word brief, or rubric. InSync extracts deliverables, deadlines, and balances workload fairly.</p>
         </div>
 
         <!-- Unified Flat Brief Composer -->
@@ -2093,7 +2093,7 @@ function startProgressiveLoader(
                         const hrs = Math.round((slot.durationMin / 60) * 10) / 10;
                         const meetUrl = buildTeamMeetingGCalUrl({
                           title: `${course.code}: ${assignment.title} Team Sync`,
-                          details: `Mutual free slot found via Synqronize (${memberNames.join(", ")})`,
+                          details: `Mutual free slot found via InSync (${memberNames.join(", ")})`,
                           slot,
                         });
                         return `
@@ -2394,7 +2394,7 @@ function startProgressiveLoader(
         `;
       } else {
         centerHeaderExtraEl.innerHTML = `
-          <a href="/api/calendar/export.ics" download="synqronize-schedule.ics" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
+          <a href="/api/calendar/export.ics" download="insync-schedule.ics" class="rounded-md border border-[#e8e6e1] bg-white px-3 py-1.5 text-[13px] font-medium text-[#141413] hover:border-[#d6d3cb] hover:bg-[#f7f6f3]">
             Export Full Semester (.ics)
           </a>
         `;
@@ -2815,7 +2815,7 @@ function startProgressiveLoader(
 
           <div class="border-b border-[#e8e6e1] pb-4">
             <h1 class="font-display text-[28px] leading-tight text-[#141413] sm:text-[30px]">My Weekly Timetable</h1>
-            <p class="mt-1 text-[14px] text-[#5c5b57]">Drop a timetable screenshot, PDF, DOCX, .ics file, or paste from your uni portal. Synqronize extracts your classes and schedules tasks around them.</p>
+            <p class="mt-1 text-[14px] text-[#5c5b57]">Drop a timetable screenshot, PDF, DOCX, .ics file, or paste from your uni portal. InSync extracts your classes and schedules tasks around them.</p>
           </div>
 
           <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -3222,7 +3222,7 @@ function startProgressiveLoader(
     if (centerHeaderExtraEl) centerHeaderExtraEl.innerHTML = "";
 
     centerHeaderEl!.innerHTML = `
-      <span class="font-mono-code font-medium text-[#75736d]">SYNQRONIZE</span>
+      <span class="font-mono-code font-medium text-[#75736d]">INSYNC</span>
       <span class="text-[#d6d3cb]">/</span>
       <span class="font-semibold text-[#141413]">Settings</span>
     `;
@@ -3996,7 +3996,7 @@ function startProgressiveLoader(
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = "synqronize-weekly-plan.ics";
+        a.download = "insync-weekly-plan.ics";
         document.body.appendChild(a);
         a.click();
         a.remove();

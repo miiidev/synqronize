@@ -1,6 +1,6 @@
 {
-  "name": "Synqronize — Group Project Autopilot",
-  "short_name": "Synqronize",
+  "name": "InSync — Group Project Autopilot",
+  "short_name": "InSync",
   "description": "Brief-first group project autopilot & personal weekly study scheduler for university teams.",
   "start_url": "/",
   "display": "standalone",

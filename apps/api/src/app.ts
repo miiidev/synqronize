@@ -1354,7 +1354,7 @@ export function createApp(deps: AppDeps = {}): Express {
       res.setHeader("Content-Type", "text/calendar; charset=utf-8");
       res.setHeader(
         "Content-Disposition",
-        'attachment; filename="synqronize-schedule.ics"'
+        'attachment; filename="insync-schedule.ics"'
       );
       res.status(200).send(ics);
     } catch (err) {
